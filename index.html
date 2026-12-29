@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mes Revenus</title>
+<meta name="theme-color" content="#14213d">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div><h1>Mes Revenus</h1><p id="etat" role="status"></p></div>
+  <button id="sync" aria-label="Synchroniser">⟳</button>
+  <button id="reglages" aria-label="Réglages">⚙</button>
+</header>
+<main id="vue"></main>
+<footer>VinZ Neuron · <a href="https://vinztoc.github.io/VinzApps/confidentialite.html">Confidentialité</a> · <a href="https://vinztoc.github.io/VinzApps/mentions-legales.html">Mentions légales</a></footer>
+<nav id="onglets">
+  <button data-vue="mois"><span aria-hidden="true">📅</span>Mois</button>
+  <button data-vue="carriere"><span aria-hidden="true">📈</span>Carrière</button>
+  <button data-vue="echelons"><span aria-hidden="true">🪜</span>Échelons</button>
+  <button data-vue="retraite"><span aria-hidden="true">🌅</span>Retraite</button>
+</nav>
+<dialog id="fiche"><form id="formulaire" method="dialog"></form></dialog>
+<script src="app.js"></script>
+</body>
+</html>

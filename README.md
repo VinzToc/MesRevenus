@@ -1,0 +1,27 @@
+# Mes Revenus
+
+- Application en ligne (GitHub Pages) : https://vinztoc.github.io/MesRevenus/
+- Mise en ligne : Settings > Pages > *Deploy from a branch*, branche `main`, dossier `/ (root)`.
+
+Application web installable (PWA) : salaires et impôt du mois, revenus sur la carrière, échelons et indices, simulation de retraite.
+
+## Vos données
+Le dépôt ne contient aucune donnée personnelle. Elles viennent de votre classeur Google Sheets, et une copie reste dans le navigateur pour la consultation hors connexion. Les saisies faites hors connexion partent au retour du réseau.
+
+## Relier le classeur
+1. Faire une copie de sauvegarde du classeur.
+2. Ouvrir le classeur, puis **Extensions > Apps Script**.
+3. Remplacer le contenu de `Code.gs` par celui de [`apps-script/Code.gs`](apps-script/Code.gs), puis enregistrer.
+4. Choisir la fonction **installer** et cliquer sur **Exécuter**. Autoriser le script, puis copier la clé affichée dans le journal.
+5. **Déployer > Nouveau déploiement > Application Web** : exécuter en tant que *Moi*, accès *Tout le monde*. Copier l'adresse qui finit par `/exec`.
+6. Dans l'application : ⚙, saisir l'adresse et la clé.
+
+Ne publiez ni la clé ni l'adresse : ensemble, elles permettent de lire et de modifier les données.
+Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au format Google Sheets.
+
+## Ce que l'application suppose du classeur
+- Les quatre onglets gardent leur disposition (noms contenant « Salaires … impôts », « Evolution salaires », « indices », « Retraite »).
+- Une nouvelle année se prépare dans le classeur (bloc de 5 colonnes et son écart), l'application la détecte.
+- Une cellule contenant une formule n'est jamais modifiée.
+
+Après une modification de l'application : augmenter la version dans `sw.js` et `app.js`.
