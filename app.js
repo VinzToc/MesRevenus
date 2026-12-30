@@ -1,6 +1,6 @@
 'use strict';
 // Aucune donnée personnelle ici : noms, montants et dates viennent du classeur.
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const STOCK = 'mes-revenus';
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
