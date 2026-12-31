@@ -1,6 +1,6 @@
 'use strict';
 // Aucune donnée personnelle ici : noms, montants et dates viennent du classeur.
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const STOCK = 'mes-revenus';
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
@@ -59,7 +59,8 @@ function lireCarriere() {
     });
     lignes.push({ a, r, v, total: somme(v) });
   });
-  while (lignes.length && !lignes[lignes.length - 1].total) lignes.pop();
+  // Seules les dernières années vides sont masquées : un 0 saisi est une vraie valeur.
+  while (lignes.length && lignes[lignes.length - 1].total === null) lignes.pop();
   return { noms, lignes, notes };
 }
 
