@@ -1,7 +1,8 @@
 // À chaque publication : changer VERSION, ajouter une entrée en tête de CHANGES,
 // puis changer le nom du cache dans sw.js.
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const CHANGES = [
+  ['2.0.1', '31/12/2026', ['Correction : les montants des onglets Revenus, Impôts et Carrière s’affichent de nouveau. Script du classeur à mettre à jour pour enregistrer les saisies.']],
   ['2.0.0', '31/12/2026', ['Classeur réorganisé : une ligne par mois (onglet « Mensuel ») et un onglet « Régularisations ». L’ancien tableau est gardé en archive.', 'Ajout de l’année de votre choix.', 'Le script du classeur est à mettre à jour.']],
   ['1.4.0', '31/12/2026', ['Numéro de version affiché en bas de l’application et notes de mise à jour.']],
   ['1.3.1', '31/12/2026', ['Un 0 saisi compte comme un montant, pour un mois comme pour une année.']],

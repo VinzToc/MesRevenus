@@ -26,12 +26,15 @@ const nomPropre = s => String(s).trim().toLowerCase().replace(/(^|[\s-])\S/g, c 
 const val = (s, r, c) => ((etat.donnees[s].v[r] || [])[c]) ?? '';
 const estFormule = (s, r, c) => etat.donnees[s].f.includes(r + ',' + c);
 
+// Google Sheets peut avoir lu « 02 Février » comme une date (2026-02-02) : le mois est alors au milieu.
+const numeroMois = x => { const d = /^\d{4}-(\d\d)-/.exec(x); return d ? +d[1] : parseInt(x, 10); };
+
 // Onglet « Mensuel » : une ligne par mois (année, mois, net A, imposable A, net B, imposable B, impôt).
 function lireMois() {
   const g = etat.donnees.mois.v;
   const rangs = {}, annees = new Set();
   g.forEach((l, r) => {
-    if (r && typeof l[0] === 'number') { annees.add(l[0]); rangs[l[0] + '/' + (parseInt(l[1], 10) - 1)] = r; }
+    if (r && typeof l[0] === 'number') { annees.add(l[0]); rangs[l[0] + '/' + (numeroMois(l[1]) - 1)] = r; }
   });
   const noms = [2, 4].map(c => String(g[0][c]).replace(/^Net\s+/i, ''));
   const cellules = (a, m) => [0, 1, 2, 3, 4].map(i => ({ s: 'mois', r: rangs[a + '/' + m], c: 2 + i }));
@@ -110,13 +113,13 @@ const puces = (cle, libelles) => `<div class="puces">${libelles.map((t, i) => `<
 // Mois et régularisations sont repérés par l'année (a) et le mois (m), pas par leur ligne :
 // ajouter une année ou trier le classeur ne déplace aucune saisie.
 function reperer(x) {
-  if (x.s === 'mois') return { ...x, a: val('mois', x.r, 0), m: parseInt(val('mois', x.r, 1), 10) };
+  if (x.s === 'mois') return { ...x, a: val('mois', x.r, 0), m: numeroMois(val('mois', x.r, 1)) };
   if (x.s === 'regul') return { ...x, a: val('regul', x.r, 0) };
   return x;
 }
 function ligne(e) {
   if (e.s !== 'mois' && e.s !== 'regul') return e.r;
-  return etat.donnees[e.s].v.findIndex(l => l[0] === e.a && (e.s === 'regul' || parseInt(l[1], 10) === e.m));
+  return etat.donnees[e.s].v.findIndex(l => l[0] === e.a && (e.s === 'regul' || numeroMois(l[1]) === e.m));
 }
 let champs = [];
 // Jusqu'en 2001, la paie était en francs. Le classeur reste en euros (taux officiel fixe).

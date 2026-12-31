@@ -39,9 +39,26 @@ function onglet(cle) {
   return f;
 }
 
+// Numéro du mois d'une cellule « 01 Janvier », même si Sheets l'a transformée en date.
+function numeroMois(x) {
+  return x instanceof Date ? Number(Utilities.formatDate(x, fuseau(), 'M')) : parseInt(x, 10);
+}
+
+// Remet en texte les mois que Sheets a lus comme des dates.
+function reparerMois() {
+  const m = chercher(ONGLETS.mois);
+  const n = m.getLastRow() - 1;
+  if (n < 1) return;
+  const plage = m.getRange(2, 2, n, 1);
+  const v = plage.getValues();
+  if (!v.some(l => l[0] instanceof Date)) return;
+  plage.setNumberFormat('@');
+  plage.setValues(v.map(l => [l[0] instanceof Date ? MOIS[numeroMois(l[0]) - 1] : l[0]]));
+}
+
 /* ---------- Bascule depuis l'ancien tableau (une seule fois) ---------- */
 function preparer() {
-  if (chercher(ONGLETS.mois) && chercher(ONGLETS.regul)) return;
+  if (chercher(ONGLETS.mois) && chercher(ONGLETS.regul)) return reparerMois();
   const ancien = classeur().getSheets()
     .filter(s => /salaires.*imp/i.test(s.getName()) && !/^archive/i.test(s.getName()))[0];
   if (!ancien) throw new Error('Ancien onglet « Salaires & impôts » introuvable');
@@ -84,6 +101,7 @@ function preparer() {
   const entetes = ['Année', 'Mois', 'Net ' + noms[0], 'Imposable ' + noms[0], 'Net ' + noms[1], 'Imposable ' + noms[1], 'Impôt'];
   m.getRange(1, 1, 1, 7).setValues([entetes]).setFontWeight('bold').setBackground('#14213d').setFontColor('#ffffff');
   agrandir(m, mensuel.length + 1);
+  m.getRange(2, 2, m.getMaxRows() - 1, 1).setNumberFormat('@');   // « 01 Janvier » reste du texte
   m.getRange(2, 1, mensuel.length, 7).setValues(mensuel);
   m.getRange(2, 3, m.getMaxRows() - 1, 5).setNumberFormat('#,##0.00 €');
   m.setFrozenRows(1);
@@ -169,7 +187,7 @@ function appliquer(saisies) {
     let ligne = s.r + 1;
     // Mois et régularisations sont retrouvés par l'année (et le mois), même après un tri.
     if (s.s === 'mois' || s.s === 'regul') {
-      const i = f.getDataRange().getValues().findIndex(l => l[0] === s.a && (s.s === 'regul' || parseInt(l[1], 10) === s.m));
+      const i = f.getDataRange().getValues().findIndex(l => l[0] === s.a && (s.s === 'regul' || numeroMois(l[1]) === s.m));
       const autorise = s.s === 'regul' ? s.c === 1 : s.c >= 2 && s.c <= 6;
       if (i < 1 || !autorise) return refus.push(s);
       ligne = i + 1;
@@ -210,6 +228,7 @@ function ajouterAnnee(annee) {
   if (m.getDataRange().getValues().some(l => l[0] === annee)) return;      // déjà là
   const debut = m.getLastRow() + 1;
   agrandir(m, debut + 11);
+  m.getRange(debut, 2, 12, 1).setNumberFormat('@');
   m.getRange(debut, 1, 12, 7).setValues(MOIS.map(nom => [annee, nom, '', '', '', '', '']));
   m.getRange(debut, 3, 12, 5).setNumberFormat('#,##0.00 €');
   m.getRange(2, 1, m.getLastRow() - 1, 7).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
