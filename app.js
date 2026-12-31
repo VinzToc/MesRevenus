@@ -26,22 +26,21 @@ const nomPropre = s => String(s).trim().toLowerCase().replace(/(^|[\s-])\S/g, c 
 const val = (s, r, c) => ((etat.donnees[s].v[r] || [])[c]) ?? '';
 const estFormule = (s, r, c) => etat.donnees[s].f.includes(r + ',' + c);
 
+// Onglet « Mensuel » : une ligne par mois (année, mois, net A, imposable A, net B, imposable B, impôt).
 function lireMois() {
   const g = etat.donnees.mois.v;
-  const annees = {};
-  g[0].forEach((x, c) => { if (typeof x === 'number' && x > 1900) annees[x] = c; });
-  const premiere = Math.min(...Object.keys(annees));
-  const lignes = [];
-  g.forEach((l, r) => { if (lignes.length < 12 && r > 1 && String(l[0]).trim()) lignes.push(r); });
-  const col0 = annees[premiere];
-  const noms = [0, 2].map(i => nomPropre(String(g[1][col0 + i]).replace(/\s+S$/i, '')));
-  // Colonnes d'un bloc annuel : net A, imposable A, net B, imposable B, impôt.
-  const cellules = (a, m) => [0, 1, 2, 3, 4].map(i => ({ s: 'mois', r: lignes[m], c: annees[a] + i }));
-  const lire = (a, m, i) => annees[a] === undefined ? null : num(val('mois', lignes[m], annees[a] + i));
-  // Remboursement : ligne « RBT / RVT », colonne impôt la 1re année, colonne écart ensuite.
-  const rRbt = g.findIndex(l => l.some(x => /RBT\s*\/\s*RVT/i.test(x)));
-  const rbt = a => rRbt < 0 ? null : { s: 'mois', r: rRbt, c: annees[a] + (estFormule('mois', rRbt + 1, annees[a] + 4) ? 4 : 5) };
-  return { annees: Object.keys(annees).map(Number).sort((a, b) => a - b), noms, lire, cellules, rbt };
+  const rangs = {}, annees = new Set();
+  g.forEach((l, r) => {
+    if (r && typeof l[0] === 'number') { annees.add(l[0]); rangs[l[0] + '/' + (parseInt(l[1], 10) - 1)] = r; }
+  });
+  const noms = [2, 4].map(c => String(g[0][c]).replace(/^Net\s+/i, ''));
+  const cellules = (a, m) => [0, 1, 2, 3, 4].map(i => ({ s: 'mois', r: rangs[a + '/' + m], c: 2 + i }));
+  const lire = (a, m, i) => rangs[a + '/' + m] === undefined ? null : num(val('mois', rangs[a + '/' + m], 2 + i));
+  const rbt = a => {
+    const r = etat.donnees.regul.v.findIndex(l => l[0] === a);
+    return r < 0 ? null : { s: 'regul', r, c: 1 };
+  };
+  return { annees: [...annees].sort((a, b) => a - b), noms, lire, cellules, rbt };
 }
 
 function lireCarriere() {
@@ -108,22 +107,23 @@ const legende = l => `<div class="legende">${l.map(([c, t]) => `<span><i style="
 const puces = (cle, libelles) => `<div class="puces">${libelles.map((t, i) => `<button data-choix="${cle}" data-v="${i}" aria-pressed="${choix[cle] === i}">${h(t)}</button>`).join('')}</div>`;
 
 /* ---------- Saisie ---------- */
-// Une saisie mensuelle est repérée par son année (a) et son rang dans le bloc (o),
-// car l'ajout d'une année antérieure décale les colonnes.
+// Mois et régularisations sont repérés par l'année (a) et le mois (m), pas par leur ligne :
+// ajouter une année ou trier le classeur ne déplace aucune saisie.
 function reperer(x) {
-  if (x.s !== 'mois') return x;
-  const titres = etat.donnees.mois.v[0];
-  for (let c = x.c; c >= 0; c--) if (typeof titres[c] === 'number' && titres[c] > 1900) return { ...x, a: titres[c], o: x.c - c };
+  if (x.s === 'mois') return { ...x, a: val('mois', x.r, 0), m: parseInt(val('mois', x.r, 1), 10) };
+  if (x.s === 'regul') return { ...x, a: val('regul', x.r, 0) };
   return x;
 }
-const colonne = e => e.a && etat.donnees.mois.v[0].includes(e.a) ? etat.donnees.mois.v[0].indexOf(e.a) + e.o : e.c;
+function ligne(e) {
+  if (e.s !== 'mois' && e.s !== 'regul') return e.r;
+  return etat.donnees[e.s].v.findIndex(l => l[0] === e.a && (e.s === 'regul' || parseInt(l[1], 10) === e.m));
+}
 let champs = [];
 // Jusqu'en 2001, la paie était en francs. Le classeur reste en euros (taux officiel fixe).
 const FRANC = 6.55957, DERNIERE_ANNEE_FRANC = 2001;
 let devise = 'F';
 const enEuros = n => Math.round(n / FRANC * 100) / 100;
 const estMontant = x => x.type === 'montant' || x.type === 'remboursement';
-// champ = {s, r, c, libelle, type: montant | texte | nombre | date | decote | remboursement}
 function ouvrir(titre, liste, annee) {
   if (structure) { message = 'Classeur en cours de modification, patientez'; afficherEtat(); return; }
   champs = liste.filter(x => !estFormule(x.s, x.r, x.c)).map(reperer);
@@ -166,24 +166,35 @@ $('#formulaire').addEventListener('input', apercus);
 $('#formulaire').addEventListener('change', apercus);
 
 function modifier(champ, v) {
-  const x = { ...champ, c: colonne(champ) };
+  const x = { ...champ, r: ligne(champ) };
+  if (x.r < 0) return;
   const ancien = val(x.s, x.r, x.c);
   if (ancien === v) return;
   const g = etat.donnees[x.s].v, largeur = g[0].length;
   while (g.length <= x.r) g.push(Array(largeur).fill(''));
   g[x.r][x.c] = v;
-  const deja = etat.file.find(e => e.s === x.s && e.r === x.r && colonne(e) === x.c && !e.parti);
-  if (deja) deja.v = v; else etat.file.push({ s: x.s, r: x.r, c: x.c, a: x.a, o: x.o, v, old: ancien });
+  const deja = etat.file.find(e => e.s === x.s && ligne(e) === x.r && e.c === x.c && !e.parti);
+  if (deja) deja.v = v; else etat.file.push({ s: x.s, r: x.r, c: x.c, a: x.a, m: x.m, v, old: ancien });
 }
 
 $('#formulaire').addEventListener('submit', e => {
+  if (e.submitter?.value === 'annee') {
+    const a = Number(e.target.elements.annee.value.trim());
+    const refus = !Number.isInteger(a) || a < 1950 || a > 2100 ? 'Saisissez une année entre 1950 et 2100.'
+      : lireMois().annees.includes(a) ? `${a} existe déjà.`
+      : !navigator.onLine ? 'Connexion nécessaire pour ajouter une année.'
+      : enCours ? 'Synchronisation en cours, réessayez dans un instant.' : '';
+    if (refus) { e.preventDefault(); $('#erreur').textContent = refus; }
+    else synchroniser({ type: 'ajouter', annee: a });
+    return;
+  }
   if (e.submitter?.value !== 'ok') return;
   const f = e.target.elements;
   const valeurs = champs.map((x, i) => {
     const saisi = f['c' + i], sens = f['s' + i];
     // Montant laissé tel quel : rien à changer, et surtout pas de seconde conversion.
     if (saisi.value === saisi.defaultValue) {
-      const initial = val(x.s, x.r, colonne(x));
+      const initial = val(x.s, ligne(x), x.c);
       const memeSens = !sens || +sens.value === (initial < 0 ? -1 : 1);
       return memeSens ? undefined : convertir(x, saisi.value, +sens.value);
     }
@@ -214,7 +225,7 @@ async function synchroniser(action) {
     etat.donnees = j.donnees;
     alleger();
     // Saisies faites pendant l'envoi : réaffichées, envoyées juste après.
-    etat.file.forEach(e => { if (!etat.donnees[e.s]) return; e.c = colonne(e); const g = etat.donnees[e.s].v; while (g.length <= e.r) g.push(Array(g[0].length).fill('')); g[e.r][e.c] = e.v; });
+    etat.file.forEach(e => { if (!etat.donnees[e.s]) return; const r = ligne(e); if (r < 0) return; e.r = r; const g = etat.donnees[e.s].v; while (g.length <= e.r) g.push(Array(g[0].length).fill('')); g[e.r][e.c] = e.v; });
     etat.maj = new Date().toISOString();
     message = j.refus.length ? `${j.refus.length} saisie(s) non enregistrée(s) : la cellule avait changé dans le classeur` : '';
     if (action) {
@@ -253,7 +264,12 @@ function ecartAnnuel(m, a, k) {
 }
 const selectAnnee = (m, a) => `<select data-annee aria-label="Année">${m.annees.map(y => `<option ${y === a ? 'selected' : ''}>${y}</option>`).join('')}</select>`;
 
-const boutonAjouter = m => `<button class="espace large" data-ajouter="${m.annees[0] - 1}">＋ Ajouter l'année ${m.annees[0] - 1}</button>`;
+const boutonAjouter = () => `<button class="espace large" data-nouvelle>＋ Ajouter une année</button>`;
+function demanderAnnee() {
+  champs = [];
+  $('#formulaire').innerHTML = `<h2>Ajouter une année</h2><label>Année<input name="annee" type="text" inputmode="numeric" maxlength="4" placeholder="ex. 1995" autocomplete="off"></label><p class="moins" id="erreur"></p><div class="boutons"><button type="button" data-fermer>Annuler</button><button class="principal" value="annee">Ajouter</button></div>`;
+  $('#fiche').showModal();
+}
 // Proposé quand les douze mois d'une personne sont saisis et que Carrière garde encore un total manuel.
 function boutonReporter(m, a, p) {
   const nets = MOIS.map((_, i) => m.lire(a, i, p * 2));
@@ -272,7 +288,7 @@ const vues = {
     const diff = ecartAnnuel(m, a, p * 2);
     const infos = MOIS.map((t, i) => `${t} : ${euros(net(a, i), 2)} en ${a}, ${euros(net(a - 1, i), 2)} en ${a - 1}`);
     return `<div class="filtres">${selectAnnee(m, a)}${puces('pers', m.noms)}</div>
-    ${boutonAjouter(m)}${boutonReporter(m, a, p)}
+    ${boutonAjouter()}${boutonReporter(m, a, p)}
     <div class="tuiles">
       <div class="carte"><small>Net perçu en ${a}</small><strong>${euros(total(p * 2))}</strong><br>${ecart(diff)} <span class="gris">${diff === null ? '' : 'à mois égaux'}</span></div>
       <div class="carte"><small>Net imposable</small><strong>${euros(total(p * 2 + 1))}</strong></div>
@@ -289,7 +305,7 @@ const vues = {
     const diff = ecartAnnuel(m, a, 4);
     const annees = m.annees.filter(y => preleve(y) !== null);
     return `<div class="filtres">${selectAnnee(m, a)}</div>
-    ${boutonAjouter(m)}
+    ${boutonAjouter()}
     <div class="tuiles">
       <div class="carte"><small>Prélevé en ${a}</small><strong>${euros(preleve(a))}</strong><br>${ecart(diff)} <span class="gris">${diff === null ? '' : 'à mois égaux'}</span></div>
       <div class="carte"><small>Impôt réel après régularisation</small><strong>${euros(reel(a))}</strong><br><span class="gris">Régularisation ${libelle(regul(a))}</span></div>
@@ -332,6 +348,11 @@ const vues = {
     <button class="principal" data-retraite="${etat.donnees.retraite.v.length}">Ajouter une date de départ</button>
     <p class="gris">Montants tels que saisis dans le classeur : l'application ne calcule pas de pension.</p>`;
   },
+  script() {
+    return `<div class="carte alerte"><h2>Mettre à jour le script du classeur</h2><p>Cette version utilise les nouveaux onglets « Mensuel » et « Régularisations ».</p>
+    <ol><li>Faire une copie du classeur.</li><li>Extensions › Apps Script : remplacer tout le code par le nouveau <a href="apps-script/Code.gs" download>Code.gs</a>, enregistrer.</li><li>Exécuter « installer ».</li><li>Déployer › Gérer les déploiements › Modifier › Nouvelle version.</li></ol>
+    <button class="principal" data-resync>J'ai mis à jour le script</button></div>`;
+  },
   reglages() {
     return `<div class="carte"><h2>Classeur Google Sheets</h2>
     <ol><li>Dans le classeur : Extensions › Apps Script, coller le fichier <a href="apps-script/Code.gs" download>Code.gs</a>.</li><li>Exécuter « installer » et copier la clé.</li><li>Déployer en application Web (Moi / Tout le monde) et copier l'adresse en /exec.</li></ol>
@@ -342,15 +363,15 @@ const vues = {
   }
 };
 
-const TITRES = { revenus: 'Revenus', impots: 'Impôts', carriere: 'Carrière', retraite: 'Retraite', reglages: 'Réglages' };
+const TITRES = { revenus: 'Revenus', impots: 'Impôts', carriere: 'Carrière', retraite: 'Retraite', reglages: 'Réglages', script: 'Mise à jour' };
 
 function afficher() {
-  const v = etat.donnees ? choix.vue : 'reglages';
+  const v = !etat.donnees ? 'reglages' : !etat.donnees.regul && choix.vue !== 'reglages' ? 'script' : choix.vue;
   try { $('#vue').innerHTML = vues[v](); }
   catch (e) { console.error(e); $('#vue').innerHTML = `<div class="carte alerte">Le classeur n'a pas la forme attendue (${h(e.message)}).</div>` + vues.reglages(); }
   document.body.dataset.vue = v;
   $('h1').textContent = TITRES[v];
-  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.vue === v));
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.vue === choix.vue));
   afficherEtat();
 }
 
@@ -363,13 +384,13 @@ document.addEventListener('click', e => {
   else if (d.vue) { choix.vue = d.vue; afficher(); scrollTo(0, 0); }
   else if (t.id === 'reglages') { choix.vue = 'reglages'; afficher(); }
   else if (t.id === 'sync') { message = ''; synchroniser(); }
-  else if (d.ajouter || d.reporter) {
-    const action = d.ajouter ? { type: 'ajouter', annee: +d.ajouter } : { type: 'reporter', annee: +d.reporter, p: choix.pers };
-    const question = d.ajouter ? `Ajouter ${d.ajouter} dans le classeur ? Des colonnes vides seront insérées avant ${+d.ajouter + 1}. Les totaux déjà saisis dans « Evolution salaires » sont conservés.`
-      : `Remplacer le total ${d.reporter} de ${lireMois().noms[choix.pers]} dans « Evolution salaires » par la somme des douze mois ?`;
+  else if ('nouvelle' in d) demanderAnnee();
+  else if ('resync' in d) { message = ''; synchroniser(); }
+  else if (d.reporter) {
+    const action = { type: 'reporter', annee: +d.reporter, p: choix.pers };
     if (!navigator.onLine) { message = 'Connexion nécessaire pour modifier le classeur'; afficherEtat(); }
     else if (enCours) { message = 'Synchronisation en cours, réessayez dans un instant'; afficherEtat(); }
-    else if (confirm(question)) synchroniser(action);
+    else if (confirm(`Remplacer le total ${d.reporter} de ${lireMois().noms[choix.pers]} dans « Evolution salaires » par la somme des douze mois ?`)) synchroniser(action);
   }
   else if (d.choix) { choix[d.choix] = +d.v; afficher(); }
   else if ('fermer' in d) $('#fiche').close();
@@ -381,7 +402,7 @@ document.addEventListener('click', e => {
   }
   else if (d.impot !== undefined) ouvrir(`Impôt · ${MOIS[d.impot]} ${choix.annee}`, [{ ...lireMois().cellules(choix.annee, +d.impot)[4], libelle: 'Impôt prélevé', type: 'montant' }], choix.annee);
   else if (d.voir) { choix.annee = +d.voir; afficher(); scrollTo(0, 0); }
-  else if ('rbt' in d) ouvrir(`Régularisation d'impôt ${choix.annee}`, [{ ...lireMois().rbt(choix.annee), libelle: 'Montant', type: 'remboursement' }], choix.annee);
+  else if ('rbt' in d && lireMois().rbt(choix.annee)) ouvrir(`Régularisation d'impôt ${choix.annee}`, [{ ...lireMois().rbt(choix.annee), libelle: 'Montant', type: 'remboursement' }], choix.annee);
   else if (d.an) {
     const { noms } = lireCarriere(), r = +d.an;
     const liste = [0, 1].map(p => ({ s: 'annuel', r, c: p + 1, libelle: noms[p], type: 'montant' })).filter(x => !estFormule(x.s, x.r, x.c));
