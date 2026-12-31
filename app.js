@@ -1,6 +1,5 @@
 'use strict';
 // Aucune donnée personnelle ici : noms, montants et dates viennent du classeur.
-const VERSION = '1.3.1';
 const STOCK = 'mes-revenus';
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
@@ -339,7 +338,7 @@ const vues = {
     <form id="liaison"><label>Adresse du script<br><input name="url" type="url" required value="${h(etat.url)}" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec"></label><br>
     <label>Clé<br><input name="cle" type="password" required value="${h(etat.cle)}" style="width:100%" autocomplete="off"></label><div class="boutons"><button class="principal">Relier et synchroniser</button></div></form></div>
     <div class="carte"><h2>Cet appareil</h2><p class="gris">Une copie des données est gardée ici pour la consultation hors connexion. Protégez l'appareil par un code.</p><button data-effacer>Déconnecter et effacer les données d'ici</button></div>
-    <p class="gris">Version ${VERSION}</p>`;
+    <button class="large" data-notes>Version ${VERSION} · notes de mise à jour</button>`;
   }
 };
 
@@ -374,6 +373,7 @@ document.addEventListener('click', e => {
   }
   else if (d.choix) { choix[d.choix] = +d.v; afficher(); }
   else if ('fermer' in d) $('#fiche').close();
+  else if ('notes' in d) notes(CHANGES);
   else if (d.mois !== undefined) {
     const m = lireMois(), a = choix.annee;
     const lib = [`Net ${m.noms[0]}`, `Imposable ${m.noms[0]}`, `Net ${m.noms[1]}`, `Imposable ${m.noms[1]}`];
@@ -412,5 +412,19 @@ addEventListener('online', () => synchroniser());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (etat.file.length || Date.now() - Date.parse(etat.maj || 0) > 3e5)) synchroniser(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 etat.file.forEach(e => delete e.parti);
+
+/* ---------- Version et nouveautés ---------- */
+const VU = 'mes-revenus-version';
+function notes(liste) {
+  $('#formulaire').innerHTML = `<h2>Notes de mise à jour</h2><div class="notes">${liste.map(([v, date, points]) => `<h3>${h(v)} <span class="gris">${h(date)}</span></h3><ul>${points.map(t => `<li>${h(t)}</li>`).join('')}</ul>`).join('')}</div><div class="boutons"><button type="button" class="principal" data-fermer>Fermer</button></div>`;
+  $('#fiche').showModal();
+}
+$('#version').textContent = 'Version ' + VERSION;
 afficher();
+// Après une mise à jour, les nouveautés sont montrées une fois.
+try {
+  const vu = localStorage.getItem(VU);
+  if (vu !== VERSION && etat.donnees) notes(CHANGES.slice(0, Math.max(1, CHANGES.findIndex(c => c[0] === vu))));
+  localStorage.setItem(VU, VERSION);
+} catch (e) {}
 synchroniser();

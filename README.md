@@ -28,4 +28,4 @@ Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au f
 
 Après une modification du script : le recoller, puis **Déployer > Gérer les déploiements > Modifier > Nouvelle version** (l'adresse et la clé ne changent pas).
 
-Après une modification de l'application : augmenter la version dans `sw.js` et `app.js`.
+Après une modification de l'application : mettre à jour `version.js` (numéro et notes) et le nom du cache dans `sw.js`.

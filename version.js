@@ -1,0 +1,12 @@
+// À chaque publication : changer VERSION, ajouter une entrée en tête de CHANGES,
+// puis changer le nom du cache dans sw.js.
+const VERSION = '1.4.0';
+const CHANGES = [
+  ['1.4.0', '31/12/2026', ['Numéro de version affiché en bas de l’application et notes de mise à jour.']],
+  ['1.3.1', '31/12/2026', ['Un 0 saisi compte comme un montant, pour un mois comme pour une année.']],
+  ['1.3.0', '31/12/2026', ['Saisie en francs jusqu’en 2001, convertie en euros.']],
+  ['1.2.0', '31/12/2026', ['Ajout d’années antérieures et report du total annuel (script du classeur à mettre à jour).']],
+  ['1.1.0', '31/12/2026', ['Onglets Revenus et Impôts séparés, une couleur par onglet, retrait des échelons.']],
+  ['1.0.1', '30/12/2026', ['Nouvelle icône.']],
+  ['1.0.0', '29/12/2026', ['Première version.']]
+];

@@ -40,6 +40,8 @@ dialog label{display:block;font-size:.82rem;color:var(--gris);margin-bottom:8px}
 dialog input,dialog select{display:block;width:100%}
 .boutons{display:flex;gap:8px;margin-top:10px}.boutons button{flex:1}
 ol{padding-left:20px}
+#version{border:0;background:none;color:var(--gris);text-decoration:underline}
+.notes{max-height:55vh;overflow:auto}.notes h3{font-size:.95rem;margin:10px 0 4px}.notes ul{margin:0;padding-left:20px}
 .apercu{display:block;color:var(--encre);font-weight:600}
 .espace{margin-bottom:10px}.large{width:100%}
 /* Une couleur par onglet : bandeau, bouton actif, boutons et titres. */
