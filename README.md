@@ -24,6 +24,7 @@ Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au f
 - Une nouvelle année se prépare dans le classeur (bloc de 5 colonnes et son écart), l'application la détecte.
 - La saisie ne modifie jamais une formule.
 - **Ajouter l'année** (Revenus ou Impôts) insère dans le classeur le bloc de l'année précédant la première. Les totaux annuels saisis à la main restent jusqu'à **Reporter**, proposé quand les douze mois sont saisis.
+- Pour les années jusqu'à 2001, la saisie peut se faire en francs : l'application convertit (1 € = 6,55957 F) et le classeur reste en euros.
 
 Après une modification du script : le recoller, puis **Déployer > Gérer les déploiements > Modifier > Nouvelle version** (l'adresse et la clé ne changent pas).
 

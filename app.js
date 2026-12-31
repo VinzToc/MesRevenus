@@ -1,6 +1,6 @@
 'use strict';
 // Aucune donnée personnelle ici : noms, montants et dates viennent du classeur.
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const STOCK = 'mes-revenus';
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
@@ -118,18 +118,25 @@ function reperer(x) {
 }
 const colonne = e => e.a && etat.donnees.mois.v[0].includes(e.a) ? etat.donnees.mois.v[0].indexOf(e.a) + e.o : e.c;
 let champs = [];
+// Jusqu'en 2001, la paie était en francs. Le classeur reste en euros (taux officiel fixe).
+const FRANC = 6.55957, DERNIERE_ANNEE_FRANC = 2001;
+let devise = 'F';
+const enEuros = n => Math.round(n / FRANC * 100) / 100;
+const estMontant = x => x.type === 'montant' || x.type === 'remboursement';
 // champ = {s, r, c, libelle, type: montant | texte | nombre | date | decote | remboursement}
-function ouvrir(titre, liste) {
+function ouvrir(titre, liste, annee) {
   if (structure) { message = 'Classeur en cours de modification, patientez'; afficherEtat(); return; }
   champs = liste.filter(x => !estFormule(x.s, x.r, x.c)).map(reperer);
   const f = $('#formulaire');
-  f.innerHTML = `<h2>${h(titre)}</h2>` + champs.map((x, i) => {
+  const francs = annee <= DERNIERE_ANNEE_FRANC && champs.some(estMontant);
+  const choixDevise = francs ? `<label>Montants saisis en<select name="devise"><option value="F" ${devise === 'F' ? 'selected' : ''}>Francs (conversion automatique en euros)</option><option value="E" ${devise === 'E' ? 'selected' : ''}>Euros</option></select></label><p class="gris">1 € = 6,55957 F. Les montants déjà enregistrés sont affichés en euros et ne sont pas reconvertis.</p>` : '';
+  f.innerHTML = `<h2>${h(titre)}</h2>` + choixDevise + champs.map((x, i) => {
     const v = val(x.s, x.r, x.c);
     let montre = v;
     if (typeof v === 'number') montre = String(x.type === 'decote' ? Math.round(v * 10000) / 100 : x.type === 'remboursement' ? Math.abs(v) : v).replace('.', ',');
     const sens = x.type === 'remboursement' ? `<select name="s${i}" aria-label="Sens"><option value="1">Remboursement reçu</option><option value="-1" ${v < 0 ? 'selected' : ''}>Somme à reverser</option></select>` : '';
     const mode = x.type === 'date' ? 'type="date"' : x.type === 'texte' ? 'type="text"' : `type="text" inputmode="${x.type === 'decote' ? 'text' : 'decimal'}"`;
-    return `<label>${h(x.libelle)}${sens}<input name="c${i}" ${mode} value="${h(montre)}"></label>`;
+    return `<label>${h(x.libelle)}${sens}<input name="c${i}" ${mode} value="${h(montre)}">${francs && estMontant(x) ? `<span class="apercu" data-apercu="${i}"></span>` : ''}</label>`;
   }).join('') + `<p class="moins" id="erreur"></p><div class="boutons"><button type="button" data-fermer>Annuler</button><button class="principal" value="ok">Enregistrer</button></div>`;
   $('#fiche').showModal();
 }
@@ -145,6 +152,19 @@ function convertir(x, texte, sens) {
   return n;
 }
 
+// Montre l'équivalent en euros pendant la saisie en francs.
+function apercus() {
+  const f = $('#formulaire').elements;
+  if (f.devise) devise = f.devise.value;
+  document.querySelectorAll('[data-apercu]').forEach(s => {
+    const i = +s.dataset.apercu, saisi = f['c' + i];
+    const n = convertir(champs[i], saisi.value, 1);
+    s.textContent = devise === 'F' && saisi.value !== saisi.defaultValue && typeof n === 'number' ? '= ' + euros(enEuros(Math.abs(n)), 2) : '';
+  });
+}
+$('#formulaire').addEventListener('input', apercus);
+$('#formulaire').addEventListener('change', apercus);
+
 function modifier(champ, v) {
   const x = { ...champ, c: colonne(champ) };
   const ancien = val(x.s, x.r, x.c);
@@ -159,10 +179,21 @@ function modifier(champ, v) {
 $('#formulaire').addEventListener('submit', e => {
   if (e.submitter?.value !== 'ok') return;
   const f = e.target.elements;
-  const valeurs = champs.map((x, i) => convertir(x, f['c' + i].value, f['s' + i] ? +f['s' + i].value : 1));
+  const valeurs = champs.map((x, i) => {
+    const saisi = f['c' + i], sens = f['s' + i];
+    // Montant laissé tel quel : rien à changer, et surtout pas de seconde conversion.
+    if (saisi.value === saisi.defaultValue) {
+      const initial = val(x.s, x.r, colonne(x));
+      const memeSens = !sens || +sens.value === (initial < 0 ? -1 : 1);
+      return memeSens ? undefined : convertir(x, saisi.value, +sens.value);
+    }
+    const v = convertir(x, saisi.value, sens ? +sens.value : 1);
+    if (f.devise?.value === 'F' && estMontant(x) && typeof v === 'number') return Math.sign(v) * enEuros(Math.abs(v));
+    return v;
+  });
   const faux = valeurs.indexOf(null);
   if (faux >= 0) { e.preventDefault(); $('#erreur').textContent = 'Valeur non reconnue : ' + champs[faux].libelle; return; }
-  champs.forEach((x, i) => modifier(x, valeurs[i]));
+  champs.forEach((x, i) => { if (valeurs[i] !== undefined) modifier(x, valeurs[i]); });
   sauver(); afficher(); synchroniser();
 });
 
@@ -345,15 +376,15 @@ document.addEventListener('click', e => {
   else if (d.mois !== undefined) {
     const m = lireMois(), a = choix.annee;
     const lib = [`Net ${m.noms[0]}`, `Imposable ${m.noms[0]}`, `Net ${m.noms[1]}`, `Imposable ${m.noms[1]}`];
-    ouvrir(`Revenus · ${MOIS[d.mois]} ${a}`, m.cellules(a, +d.mois).slice(0, 4).map((c, i) => ({ ...c, libelle: lib[i], type: 'montant' })));
+    ouvrir(`Revenus · ${MOIS[d.mois]} ${a}`, m.cellules(a, +d.mois).slice(0, 4).map((c, i) => ({ ...c, libelle: lib[i], type: 'montant' })), a);
   }
-  else if (d.impot !== undefined) ouvrir(`Impôt · ${MOIS[d.impot]} ${choix.annee}`, [{ ...lireMois().cellules(choix.annee, +d.impot)[4], libelle: 'Impôt prélevé', type: 'montant' }]);
+  else if (d.impot !== undefined) ouvrir(`Impôt · ${MOIS[d.impot]} ${choix.annee}`, [{ ...lireMois().cellules(choix.annee, +d.impot)[4], libelle: 'Impôt prélevé', type: 'montant' }], choix.annee);
   else if (d.voir) { choix.annee = +d.voir; afficher(); scrollTo(0, 0); }
-  else if ('rbt' in d) ouvrir(`Régularisation d'impôt ${choix.annee}`, [{ ...lireMois().rbt(choix.annee), libelle: 'Montant', type: 'remboursement' }]);
+  else if ('rbt' in d) ouvrir(`Régularisation d'impôt ${choix.annee}`, [{ ...lireMois().rbt(choix.annee), libelle: 'Montant', type: 'remboursement' }], choix.annee);
   else if (d.an) {
     const { noms } = lireCarriere(), r = +d.an;
     const liste = [0, 1].map(p => ({ s: 'annuel', r, c: p + 1, libelle: noms[p], type: 'montant' })).filter(x => !estFormule(x.s, x.r, x.c));
-    if (liste.length) ouvrir(`Année ${val('annuel', r, 0)}`, liste);
+    if (liste.length) ouvrir(`Année ${val('annuel', r, 0)}`, liste, val('annuel', r, 0));
     else { choix.vue = 'revenus'; choix.annee = val('annuel', r, 0); afficher(); scrollTo(0, 0); }
   }
   else if (d.retraite) {
