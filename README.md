@@ -22,6 +22,9 @@ Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au f
 ## Ce que l'application suppose du classeur
 - Les quatre onglets gardent leur disposition (noms contenant « Salaires … impôts », « Evolution salaires », « indices » (lu par le script, non affiché), « Retraite »).
 - Une nouvelle année se prépare dans le classeur (bloc de 5 colonnes et son écart), l'application la détecte.
-- Une cellule contenant une formule n'est jamais modifiée.
+- La saisie ne modifie jamais une formule.
+- **Ajouter l'année** (Revenus ou Impôts) insère dans le classeur le bloc de l'année précédant la première. Les totaux annuels saisis à la main restent jusqu'à **Reporter**, proposé quand les douze mois sont saisis.
+
+Après une modification du script : le recoller, puis **Déployer > Gérer les déploiements > Modifier > Nouvelle version** (l'adresse et la clé ne changent pas).
 
 Après une modification de l'application : augmenter la version dans `sw.js` et `app.js`.
