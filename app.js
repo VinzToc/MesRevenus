@@ -1,13 +1,16 @@
 'use strict';
 // Aucune donnée personnelle ici : noms, montants et dates viennent du classeur.
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const STOCK = 'mes-revenus';
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 
 let etat = { url: '', cle: '', donnees: null, file: [], maj: null };
 try { Object.assign(etat, JSON.parse(localStorage.getItem(STOCK)) || {}); } catch (e) {}
-const choix = { vue: 'mois', annee: null, pers: 0, depart: 0 };
+const choix = { vue: 'revenus', annee: null, pers: 0, depart: 0 };
 let message = '', enCours = false;
+// L'onglet des échelons n'est plus affiché : ses données ne sont pas gardées sur l'appareil.
+const alleger = () => { if (etat.donnees) delete etat.donnees.indices; };
+alleger();
 
 const $ = s => document.querySelector(s);
 const sauver = () => { try { localStorage.setItem(STOCK, JSON.stringify(etat)); } catch (e) { message = 'Enregistrement impossible sur cet appareil'; } };
@@ -58,20 +61,6 @@ function lireCarriere() {
   });
   while (lignes.length && !lignes[lignes.length - 1].total) lignes.pop();
   return { noms, lignes, notes };
-}
-
-const BLOCS = [0, 8]; // colonne de départ de chaque personne dans l'onglet des indices
-function lireEchelons(p) {
-  const g = etat.donnees.indices.v, c = BLOCS[p];
-  const lignes = [];
-  let libre = null;
-  for (let r = 2; r < Math.max(g.length + 1, 3); r++) {
-    const l = g[r] || [];
-    const vide = [0, 1, 2, 3, 4].every(i => (l[c + i] ?? '') === '');
-    if (vide) { if (libre === null) libre = r; continue; }
-    lignes.push({ r, date: l[c], echelon: l[c + 1], indice: l[c + 2], brut: num(l[c + 3]), net: num(l[c + 4]), avant: p === 0 ? num(l[c + 5]) : null });
-  }
-  return { nom: nomPropre(val('indices', 0, c)), lignes, libre: libre ?? g.length };
 }
 
 function lireRetraite(p) {
@@ -179,8 +168,9 @@ async function synchroniser() {
     if (!j.ok) throw new Error(j.erreur === 'cle' ? 'Clé refusée' : j.erreur);
     etat.file = etat.file.filter(e => !envoi.includes(e));
     etat.donnees = j.donnees;
+    alleger();
     // Saisies faites pendant l'envoi : réaffichées, envoyées juste après.
-    etat.file.forEach(e => { const g = etat.donnees[e.s].v; while (g.length <= e.r) g.push(Array(g[0].length).fill('')); g[e.r][e.c] = e.v; });
+    etat.file.forEach(e => { if (!etat.donnees[e.s]) return; const g = etat.donnees[e.s].v; while (g.length <= e.r) g.push(Array(g[0].length).fill('')); g[e.r][e.c] = e.v; });
     etat.maj = new Date().toISOString();
     message = j.refus.length ? `${j.refus.length} saisie(s) non enregistrée(s) : la cellule avait changé dans le classeur` : '';
     encore = etat.file.length > 0;
@@ -198,28 +188,53 @@ function afficherEtat() {
 }
 
 /* ---------- Vues ---------- */
+// Année affichée : celle en cours si elle a des saisies, sinon la dernière saisie.
+function anneeChoisie(m) {
+  const an = new Date().getFullYear();
+  const remplies = m.annees.filter(y => MOIS.some((_, i) => m.lire(y, i, 0) !== null || m.lire(y, i, 2) !== null));
+  if (!m.annees.includes(choix.annee)) choix.annee = remplies.includes(an) ? an : remplies[remplies.length - 1] ?? m.annees[0];
+  return choix.annee;
+}
+// Comparaison à périmètre égal : seulement les mois saisis les deux années.
+function ecartAnnuel(m, a, k) {
+  const communs = MOIS.map((_, i) => i).filter(i => m.lire(a, i, k) !== null && m.lire(a - 1, i, k) !== null);
+  return communs.length ? somme(communs.map(i => m.lire(a, i, k) - m.lire(a - 1, i, k))) : null;
+}
+const selectAnnee = (m, a) => `<select data-annee aria-label="Année">${m.annees.map(y => `<option ${y === a ? 'selected' : ''}>${y}</option>`).join('')}</select>`;
+
 const vues = {
-  mois() {
-    const m = lireMois(), an = new Date().getFullYear();
-    const remplies = m.annees.filter(a => MOIS.some((_, i) => m.lire(a, i, 0) !== null));
-    if (!m.annees.includes(choix.annee)) choix.annee = remplies.includes(an) ? an : remplies[remplies.length - 1] ?? m.annees[0];
-    const a = choix.annee, p = choix.pers, net = (y, i) => m.lire(y, i, p * 2);
-    // Comparaison à périmètre égal : seulement les mois saisis les deux années.
-    const communs = k => MOIS.map((_, i) => i).filter(i => m.lire(a, i, k) !== null && m.lire(a - 1, i, k) !== null);
-    const diff = k => communs(k).length ? somme(communs(k).map(i => m.lire(a, i, k) - m.lire(a - 1, i, k))) : null;
+  revenus() {
+    const m = lireMois(), a = anneeChoisie(m), p = choix.pers;
+    const net = (y, i) => m.lire(y, i, p * 2), imposable = (y, i) => m.lire(y, i, p * 2 + 1);
     const total = k => somme(MOIS.map((_, i) => m.lire(a, i, k)));
-    const c = m.rbt(a), rbt = c ? num(val(c.s, c.r, c.c)) : null, impot = total(4);
+    const diff = ecartAnnuel(m, a, p * 2);
     const infos = MOIS.map((t, i) => `${t} : ${euros(net(a, i), 2)} en ${a}, ${euros(net(a - 1, i), 2)} en ${a - 1}`);
-    return `<div class="filtres"><select data-annee aria-label="Année">${m.annees.map(y => `<option ${y === a ? 'selected' : ''}>${y}</option>`).join('')}</select>${puces('pers', m.noms)}</div>
+    return `<div class="filtres">${selectAnnee(m, a)}${puces('pers', m.noms)}</div>
     <div class="tuiles">
-      <div class="carte"><small>Net perçu en ${a}</small><strong>${euros(total(p * 2))}</strong><br>${ecart(diff(p * 2))} <span class="gris">${diff(p * 2) === null ? '' : 'à mois égaux'}</span></div>
+      <div class="carte"><small>Net perçu en ${a}</small><strong>${euros(total(p * 2))}</strong><br>${ecart(diff)} <span class="gris">${diff === null ? '' : 'à mois égaux'}</span></div>
       <div class="carte"><small>Net imposable</small><strong>${euros(total(p * 2 + 1))}</strong></div>
-      <div class="carte"><small>Impôt du foyer prélevé</small><strong>${euros(impot)}</strong><br>${ecart(diff(4))}</div>
-      <div class="carte"><small>Impôt réel après régularisation</small><strong>${rbt === null || impot === null ? '—' : euros(impot - rbt)}</strong><br><span class="gris">${rbt === null ? 'Régularisation non saisie' : (rbt < 0 ? 'Reversé : ' : 'Remboursé : ') + euros(Math.abs(rbt))}</span></div>
     </div>
     <div class="carte"><h2>Net mensuel</h2>${legende([['var(--a)', String(a)], ['var(--ref)', String(a - 1)]])}${barres(MOIS.map(t => t[0]), [{ couleur: 'var(--ref)', valeurs: MOIS.map((_, i) => net(a - 1, i)) }, { couleur: 'var(--a)', valeurs: MOIS.map((_, i) => net(a, i)) }], infos)}</div>
-    <div class="carte liste">${MOIS.map((t, i) => `<button data-mois="${i}"><span>${t}</span><span>${euros(net(a, i), 2)}</span><small>impôt ${euros(m.lire(a, i, 4), 2)}</small><span><small>${net(a, i) !== null && net(a - 1, i) !== null ? ecart(net(a, i) - net(a - 1, i)) + ' / ' + (a - 1) : ''}</small></span></button>`).join('')}</div>
-    <button class="principal" data-rbt>Saisir la régularisation d'impôt ${a}</button>`;
+    <div class="carte liste">${MOIS.map((t, i) => `<button data-mois="${i}"><span>${t}</span><span>${euros(net(a, i), 2)}</span><small>imposable ${euros(imposable(a, i), 2)}</small><span><small>${net(a, i) !== null && net(a - 1, i) !== null ? ecart(net(a, i) - net(a - 1, i)) + ' / ' + (a - 1) : ''}</small></span></button>`).join('')}</div>`;
+  },
+  impots() {
+    const m = lireMois(), a = anneeChoisie(m);
+    const preleve = y => somme(MOIS.map((_, i) => m.lire(y, i, 4)));
+    const regul = y => { const c = m.rbt(y); return c ? num(val(c.s, c.r, c.c)) : null; };
+    const reel = y => preleve(y) === null || regul(y) === null ? null : preleve(y) - regul(y);
+    const libelle = v => v === null ? 'non saisie' : (v < 0 ? 'reversé ' : 'remboursé ') + euros(Math.abs(v));
+    const diff = ecartAnnuel(m, a, 4);
+    const annees = m.annees.filter(y => preleve(y) !== null);
+    return `<div class="filtres">${selectAnnee(m, a)}</div>
+    <div class="tuiles">
+      <div class="carte"><small>Prélevé en ${a}</small><strong>${euros(preleve(a))}</strong><br>${ecart(diff)} <span class="gris">${diff === null ? '' : 'à mois égaux'}</span></div>
+      <div class="carte"><small>Impôt réel après régularisation</small><strong>${euros(reel(a))}</strong><br><span class="gris">Régularisation ${libelle(regul(a))}</span></div>
+    </div>
+    <button class="principal espace" data-rbt>Saisir la régularisation ${a}</button>
+    <div class="carte"><h2>Prélèvement mensuel</h2>${legende([['var(--a)', String(a)], ['var(--ref)', String(a - 1)]])}${barres(MOIS.map(t => t[0]), [{ couleur: 'var(--ref)', valeurs: MOIS.map((_, i) => m.lire(a - 1, i, 4)) }, { couleur: 'var(--a)', valeurs: MOIS.map((_, i) => m.lire(a, i, 4)) }], MOIS.map((t, i) => `${t} : ${euros(m.lire(a, i, 4), 2)} en ${a}, ${euros(m.lire(a - 1, i, 4), 2)} en ${a - 1}`))}</div>
+    <div class="carte liste">${MOIS.map((t, i) => `<button data-impot="${i}"><span>${t}</span><span>${euros(m.lire(a, i, 4), 2)}</span></button>`).join('')}</div>
+    <div class="carte"><h2>Impôt prélevé par année</h2>${barres(annees.map(y => '’' + String(y).slice(2)), [{ couleur: 'var(--a)', valeurs: annees.map(preleve) }], annees.map(y => `${y} : ${euros(preleve(y))} prélevés, impôt réel ${euros(reel(y))}`))}</div>
+    <div class="carte liste">${annees.slice().reverse().map(y => `<button data-voir="${y}"><span>${y}</span><span>${euros(preleve(y))}</span><small>Régularisation ${libelle(regul(y))}</small><span><small>${reel(y) === null ? '' : 'réel ' + euros(reel(y))}</small></span></button>`).join('')}</div>`;
   },
   carriere() {
     const { noms, lignes, notes } = lireCarriere();
@@ -227,34 +242,20 @@ const vues = {
     return `<div class="tuiles">${[0, 1].map(p => `<div class="carte"><small>Cumul ${h(noms[p])}</small><strong>${euros(somme(lignes.map(l => l.v[p])))}</strong></div>`).join('')}</div>
     <div class="carte"><h2>Revenus annuels · ${euros(total)} au total</h2>${legende([['var(--a)', noms[0]], ['var(--b)', noms[1]]])}${barres(lignes.map(l => '’' + String(l.a).slice(2)), [0, 1].map(p => ({ couleur: p ? 'var(--b)' : 'var(--a)', valeurs: lignes.map(l => l.v[p]) })), lignes.map(l => `${l.a} : ${noms[0]} ${euros(l.v[0])}, ${noms[1]} ${euros(l.v[1])}`), true)}</div>
     <div class="carte liste">${lignes.slice().reverse().map(l => `<button data-an="${l.r}"><span>${l.a}</span><span>${euros(l.total)}</span><small>${h(noms[0])} ${euros(l.v[0])}</small><span><small>${h(noms[1])} ${euros(l.v[1])}</small></span></button>`).join('')}</div>
-    <p class="gris">${notes.map(h).join('<br>')}<br>Les années calculées à partir des mois se modifient dans l'onglet Mois.</p>`;
-  },
-  echelons() {
-    const noms = [0, 1].map(p => lireEchelons(p).nom), e = lireEchelons(choix.pers), j = aujourdhui();
-    const l = e.lignes.slice().sort((x, y) => String(x.date).localeCompare(String(y.date)));
-    const passes = l.filter(x => x.date <= j), actuel = passes[passes.length - 1], suivant = l.find(x => x.date > j);
-    const mois = s => { const d = new Date(s + 'T12:00'), n = new Date(); return Math.max(0, (d.getFullYear() - n.getFullYear()) * 12 + d.getMonth() - n.getMonth()); };
-    const dans = s => { const n = mois(s); return n < 1 ? 'ce mois-ci' : n < 24 ? `dans ${n} mois` : `dans ${Math.floor(n / 12)} ans`; };
-    return `<div class="filtres">${puces('pers', noms)}</div>
-    <div class="tuiles">
-      <div class="carte"><small>Échelon actuel</small><strong>${actuel ? h(actuel.echelon) : '—'}</strong><br><span class="gris">${actuel ? `indice ${h(actuel.indice)} · ${euros(actuel.net, 2)} net` : ''}</span></div>
-      <div class="carte"><small>Prochain échelon</small><strong>${suivant ? h(suivant.echelon) : '—'}</strong><br><span class="gris">${suivant ? `${dans(suivant.date)} · ${actuel && suivant.net !== null && actuel.net !== null ? ecart(suivant.net - actuel.net) : ''}` : ''}</span></div>
-    </div>
-    <div class="carte"><h2>Salaire net par échelon</h2>${barres(l.map(x => String(x.date).slice(2, 4)), [{ couleur: choix.pers ? 'var(--b)' : 'var(--a)', valeurs: l.map(x => x.net) }], l.map(x => `${x.echelon} (${dateFr(x.date)}) : ${euros(x.net, 2)} net`))}<p class="gris">Années en abscisse. Les dates à venir sont des prévisions.</p></div>
-    <div class="carte liste">${l.map((x, i) => `<button data-echelon="${x.r}" class="${x === actuel ? 'actuel' : ''}"><span><b>${h(x.echelon)}</b> · indice ${h(x.indice)}</span><span>${euros(x.net, 2)}</span><small>${h(dateFr(x.date))}${x.date > j ? ' · prévision' : ''}${x.brut !== null ? ' · brut ' + euros(x.brut, 2) : ''}${x.avant !== null ? ' · avant impôt ' + euros(x.avant, 2) : ''}</small><span><small>${i && x.net !== null && l[i - 1].net !== null ? ecart(x.net - l[i - 1].net) : ''}</small></span></button>`).join('')}</div>
-    <button class="principal" data-echelon="${e.libre}">Ajouter un échelon</button>`;
+    <p class="gris">${notes.map(h).join('<br>')}<br>Les années calculées à partir des mois se modifient dans l'onglet Revenus.</p>`;
   },
   retraite() {
     const noms = [0, 1].map(p => lireRetraite(p).nom), t = lireRetraite(choix.pers);
     const l = t.lignes, simulees = l.filter(x => x.pension !== null);
     choix.depart = Math.min(choix.depart, Math.max(0, l.length - 1));
     const x = l[choix.depart];
-    const e = lireEchelons(choix.pers).lignes.filter(y => y.date <= aujourdhui() && y.net !== null).sort((a, b) => String(a.date).localeCompare(String(b.date))).pop();
-    const ref = e ? (e.avant ?? e.net) : null;
+    const m = lireMois();
+    const nets = m.annees.flatMap(y => MOIS.map((t, i) => ({ v: m.lire(y, i, choix.pers * 2), quand: `${t.toLowerCase()} ${y}` }))).filter(y => y.v !== null);
+    const dernier = nets[nets.length - 1];
     const bloc = !simulees.length || !x ? `<div class="carte">Aucune simulation saisie pour ${h(t.nom)}. Touchez une date ci-dessous pour en ajouter une.</div>` :
     `<div class="carte"><label for="depart">Date de départ : <b>${h(dateFr(x.date))}</b></label>
       <input id="depart" type="range" min="0" max="${l.length - 1}" value="${choix.depart}">
-      <span class="chiffre">${euros(x.pension)}</span><span class="gris">retraite nette par mois${x.pension !== null && ref ? ` · ${Math.round(x.pension / ref * 100)} % du dernier net${e.avant !== null ? ' avant impôt' : ''} (${euros(ref)})` : ''}</span></div>
+      <span class="chiffre">${euros(x.pension)}</span><span class="gris">retraite nette par mois${x.pension !== null && dernier?.v ? ` · ${Math.round(x.pension / dernier.v * 100)} % du net de ${dernier.quand} (${euros(dernier.v)})` : ''}</span></div>
     <div class="tuiles">
       <div class="carte"><small>Âge au départ</small><strong>${h(x.age)} ans</strong></div>
       <div class="carte"><small>Trimestres</small><strong>${h(x.trim)}</strong></div>
@@ -277,10 +278,14 @@ const vues = {
   }
 };
 
+const TITRES = { revenus: 'Revenus', impots: 'Impôts', carriere: 'Carrière', retraite: 'Retraite', reglages: 'Réglages' };
+
 function afficher() {
   const v = etat.donnees ? choix.vue : 'reglages';
   try { $('#vue').innerHTML = vues[v](); }
   catch (e) { console.error(e); $('#vue').innerHTML = `<div class="carte alerte">Le classeur n'a pas la forme attendue (${h(e.message)}).</div>` + vues.reglages(); }
+  document.body.dataset.vue = v;
+  $('h1').textContent = TITRES[v];
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.vue === v));
   afficherEtat();
 }
@@ -298,21 +303,17 @@ document.addEventListener('click', e => {
   else if ('fermer' in d) $('#fiche').close();
   else if (d.mois !== undefined) {
     const m = lireMois(), a = choix.annee;
-    const lib = [`Net ${m.noms[0]}`, `Imposable ${m.noms[0]}`, `Net ${m.noms[1]}`, `Imposable ${m.noms[1]}`, 'Impôt du foyer'];
-    ouvrir(`${MOIS[d.mois]} ${a}`, m.cellules(a, +d.mois).map((c, i) => ({ ...c, libelle: lib[i], type: 'montant' })));
+    const lib = [`Net ${m.noms[0]}`, `Imposable ${m.noms[0]}`, `Net ${m.noms[1]}`, `Imposable ${m.noms[1]}`];
+    ouvrir(`Revenus · ${MOIS[d.mois]} ${a}`, m.cellules(a, +d.mois).slice(0, 4).map((c, i) => ({ ...c, libelle: lib[i], type: 'montant' })));
   }
+  else if (d.impot !== undefined) ouvrir(`Impôt · ${MOIS[d.impot]} ${choix.annee}`, [{ ...lireMois().cellules(choix.annee, +d.impot)[4], libelle: 'Impôt prélevé', type: 'montant' }]);
+  else if (d.voir) { choix.annee = +d.voir; afficher(); scrollTo(0, 0); }
   else if ('rbt' in d) ouvrir(`Régularisation d'impôt ${choix.annee}`, [{ ...lireMois().rbt(choix.annee), libelle: 'Montant', type: 'remboursement' }]);
   else if (d.an) {
     const { noms } = lireCarriere(), r = +d.an;
     const liste = [0, 1].map(p => ({ s: 'annuel', r, c: p + 1, libelle: noms[p], type: 'montant' })).filter(x => !estFormule(x.s, x.r, x.c));
     if (liste.length) ouvrir(`Année ${val('annuel', r, 0)}`, liste);
-    else { choix.vue = 'mois'; choix.annee = val('annuel', r, 0); afficher(); scrollTo(0, 0); }
-  }
-  else if (d.echelon) {
-    const c = BLOCS[choix.pers], r = +d.echelon;
-    const def = [['Date', 'date'], ['Échelon', 'texte'], ['Indice', 'nombre'], ['Salaire brut', 'montant'], ['Salaire net', 'montant']];
-    if (choix.pers === 0) def.push(['Net avant impôt', 'montant']);
-    ouvrir(`Échelon · ${lireEchelons(choix.pers).nom}`, def.map(([libelle, type], i) => ({ s: 'indices', r, c: c + i, libelle, type })));
+    else { choix.vue = 'revenus'; choix.annee = val('annuel', r, 0); afficher(); scrollTo(0, 0); }
   }
   else if (d.retraite) {
     const c = 1 + choix.pers * 5, r = +d.retraite;
@@ -332,7 +333,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const url = e.target.url.value.trim();
   if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) { message = 'L’adresse doit venir de script.google.com et finir par /exec'; afficherEtat(); return; }
-  etat.url = url; etat.cle = e.target.cle.value.trim(); message = ''; choix.vue = 'mois'; sauver(); synchroniser();
+  etat.url = url; etat.cle = e.target.cle.value.trim(); message = ''; choix.vue = 'revenus'; sauver(); synchroniser();
 });
 addEventListener('online', synchroniser);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (etat.file.length || Date.now() - Date.parse(etat.maj || 0) > 3e5)) synchroniser(); });

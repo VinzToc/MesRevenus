@@ -3,7 +3,7 @@
 - Application en ligne (GitHub Pages) : https://vinztoc.github.io/MesRevenus/
 - Mise en ligne : Settings > Pages > *Deploy from a branch*, branche `main`, dossier `/ (root)`.
 
-Application web installable (PWA) : salaires et impôt du mois, revenus sur la carrière, échelons et indices, simulation de retraite.
+Application web installable (PWA) : revenus du mois, impôts, revenus sur la carrière, simulation de retraite.
 
 ## Vos données
 Le dépôt ne contient aucune donnée personnelle. Elles viennent de votre classeur Google Sheets, et une copie reste dans le navigateur pour la consultation hors connexion. Les saisies faites hors connexion partent au retour du réseau.
@@ -20,7 +20,7 @@ Ne publiez ni la clé ni l'adresse : ensemble, elles permettent de lire et de mo
 Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au format Google Sheets.
 
 ## Ce que l'application suppose du classeur
-- Les quatre onglets gardent leur disposition (noms contenant « Salaires … impôts », « Evolution salaires », « indices », « Retraite »).
+- Les quatre onglets gardent leur disposition (noms contenant « Salaires … impôts », « Evolution salaires », « indices » (lu par le script, non affiché), « Retraite »).
 - Une nouvelle année se prépare dans le classeur (bloc de 5 colonnes et son écart), l'application la détecte.
 - Une cellule contenant une formule n'est jamais modifiée.
 

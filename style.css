@@ -2,8 +2,8 @@
 @media (prefers-color-scheme:dark){:root{--fond:#0f0f0e;--carte:#1a1a19;--encre:#fff;--gris:#c3c2b7;--trait:#33332f;--a:#3987e5;--b:#d95926;--ref:#5c5b56;--plus:#4cc24c;--moins:#ff7b7b}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
-header{background:var(--nuit);color:#fff;display:flex;gap:8px;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 16px 12px}
-header div{flex:1}h1{font-size:1.25rem;margin:0}#etat{margin:0;font-size:.8rem;opacity:.8}
+header{background:var(--onglet);color:#fff;display:flex;gap:8px;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 16px 12px}
+header div{flex:1}header small{font-size:.75rem;opacity:.85}h1{font-size:1.5rem;margin:0}#etat{margin:0;font-size:.8rem;opacity:.8}
 header button{background:#ffffff1f;color:#fff;font-size:1.25rem;width:44px}
 main,footer{max-width:760px;margin:auto;padding:12px}
 footer{text-align:center;font-size:.8rem;color:var(--gris)}a{color:var(--a)}
@@ -31,12 +31,21 @@ svg [data-info]{cursor:pointer}
 .principal{background:var(--nuit);color:#fff;border-color:var(--nuit);font-weight:600;width:100%}
 .alerte{border-color:var(--moins)}
 input[type=range]{width:100%;padding:0;border:0}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--carte);border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;border-radius:0;font-size:.75rem;background:none;color:var(--gris)}nav span{display:block;font-size:1.3rem}
-nav [aria-pressed=true]{background:none;color:var(--a);font-weight:700}
+nav{gap:4px;padding:6px 6px 0;position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--carte);border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border-radius:14px;margin-bottom:6px;font-size:.8rem;background:none;color:var(--gris)}nav span{display:block;font-size:1.3rem}
+nav [aria-pressed=true]{background:var(--onglet);color:#fff;font-weight:700}
 dialog{border:0;border-radius:16px;background:var(--carte);color:var(--encre);width:min(440px,94vw);padding:16px}
 dialog::backdrop{background:#0008}
 dialog label{display:block;font-size:.82rem;color:var(--gris);margin-bottom:8px}
 dialog input,dialog select{display:block;width:100%}
 .boutons{display:flex;gap:8px;margin-top:10px}.boutons button{flex:1}
 ol{padding-left:20px}
+/* Une couleur par onglet : bandeau, bouton actif, boutons et titres. */
+body{--onglet:#14213d}
+body[data-vue=revenus],[data-vue=revenus]{--onglet:#1d5fae}
+body[data-vue=impots],[data-vue=impots]{--onglet:#a3450a}
+body[data-vue=carriere],[data-vue=carriere]{--onglet:#17703f}
+body[data-vue=retraite],[data-vue=retraite]{--onglet:#6b3fa0}
+nav button:not([aria-pressed=true]){box-shadow:inset 0 -3px 0 var(--onglet)}
+main [aria-pressed=true],.principal,dialog .principal{background:var(--onglet);border-color:var(--onglet);color:#fff}
+main .carte{border-top:3px solid var(--onglet)}
