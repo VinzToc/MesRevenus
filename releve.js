@@ -60,16 +60,16 @@ function analyserReleve(pages) {
 
 const nombre = s => Number(String(s).replace(/ /g, '').replace(',', '.'));
 
-// Tableau « année par année » : les noms des régimes sont décalés en hauteur par rapport à leurs
-// valeurs ; on les associe dans l'ordre de lecture, et la valeur donne l'année.
+// Tableau « année par année » : années et noms de régimes sont décalés en hauteur par rapport aux
+// valeurs. On les associe dans l'ordre de lecture ; la hauteur d'une valeur la rattache à un total.
 function lireAnnees(t, r) {
   const colonne = s => (t.find(i => i.s === s) || {}).x;
   const xPoints = colonne('Points par régime');
   const ordre = l => l.sort((a, b) => b.y - a.y);
-  const bas = Math.max(0, ...t.filter(i => /^\(A\)/.test(i.s)).map(i => i.y));
+  const bas = Math.max(0, ...t.filter(i => i.x < 60 && /^\(A\)/.test(i.s)).map(i => i.y));
   const corps = t.filter(i => i.y > bas + 4 && i.x > 30 && i.y < (t.find(i => i.s === 'Année') || {}).y);
   const totaux = ordre(corps.filter(i => i.x < 110 && /^\d ?trim\.?/.test(i.s)));
-  const annees = corps.filter(i => i.x < 60 && /^(19|20)\d\d$/.test(i.s));
+  const annees = ordre(corps.filter(i => i.x < 60 && /^(19|20)\d\d$/.test(i.s)));
   const noms = ordre(corps.filter(i => i.x > 120 && i.x < 250 && REGIMES.test(i.s)));
   const durees = ordre(corps.filter(i => i.x > 250 && i.x < 310 && /^\d ?trim/.test(i.s)));
   const regPoints = ordre(corps.filter(i => i.x > xPoints - 80 && i.x < xPoints + 20 && REGIMES.test(i.s)));
@@ -77,7 +77,8 @@ function lireAnnees(t, r) {
   totaux.forEach((total, n) => {
     const suivant = totaux[n + 1];
     const dedans = i => i.y <= total.y + 4 && (!suivant || i.y > suivant.y + 4);
-    const annee = annees.find(dedans);
+    // Autant d'années que de totaux : la n-ième va avec le n-ième.
+    const annee = annees.length === totaux.length && annees[n];
     if (!annee) return;
     const detail = durees.map((d, i) => dedans(d) && `${noms[i] ? noms[i].s : 'Régime'} ${parseInt(d.s, 10)}`).filter(Boolean);
     const pts = points.map((p, i) => dedans(p) && `${regPoints[i] ? regPoints[i].s : 'Régime'} ${p.s.replace(/ ?pts$/, '')}`).filter(Boolean);
