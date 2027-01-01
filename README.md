@@ -24,7 +24,9 @@ Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au f
 - **Régularisations** : une ligne par année.
 - **Evolution salaires** et **Retraite** : inchangés. Les totaux calculés viennent de « Mensuel » ; un total saisi à la main reste jusqu'à **Reporter**.
 - À la bascule, l'ancien tableau est renommé « Archive … » et n'est plus modifié.
-- La saisie ne modifie jamais une formule. **Ajouter une année** crée les douze lignes de l'année choisie, **Ajouter une personne** une colonne par onglet concerné (cinq personnes au plus ; la simulation de retraite reste limitée aux deux premières).
+- La saisie ne modifie jamais une formule. Retraite propose aussi un **relevé de carrière** : import du PDF d’Info Retraite (lu sur l’appareil, avec pdf.js dans `vendor/`) ou saisie à la main, enregistré dans les onglets « Relevé … ».
+
+**Ajouter une année** crée les douze lignes de l'année choisie, **Ajouter une personne** une colonne par onglet concerné (cinq personnes au plus ; la simulation de retraite reste limitée aux deux premières).
 - Pour les années jusqu'à 2001, la saisie peut se faire en francs (1 € = 6,55957 F).
 
 Après une modification du script : le recoller, puis **Déployer > Gérer les déploiements > Modifier > Nouvelle version** (l'adresse et la clé ne changent pas).

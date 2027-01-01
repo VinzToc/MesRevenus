@@ -5,7 +5,7 @@ const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août'
 
 let etat = { url: '', cle: '', donnees: null, file: [], maj: null };
 try { Object.assign(etat, JSON.parse(localStorage.getItem(STOCK)) || {}); } catch (e) {}
-const choix = { vue: 'revenus', annee: null, pers: 0, depart: 0 };
+const choix = { vue: 'revenus', annee: null, pers: 0, depart: 0, ret: 0 };
 let message = '', enCours = false, structure = false;
 // L'onglet des échelons n'est plus affiché : ses données ne sont pas gardées sur l'appareil.
 const alleger = () => { if (etat.donnees) delete etat.donnees.indices; };
@@ -193,6 +193,7 @@ function modifier(champ, v) {
 }
 
 $('#formulaire').addEventListener('submit', e => {
+  if (validerReleve(e)) return;
   if (e.submitter?.value === 'annee') {
     const a = Number(e.target.elements.annee.value.trim());
     const refus = !Number.isInteger(a) || a < 1950 || a > 2100 ? 'Saisissez une année entre 1950 et 2100.'
@@ -260,7 +261,7 @@ async function synchroniser(action) {
       else {
         if (action.annee) choix.annee = action.annee;
         if (action.type === 'personne') choix.pers = Math.max(0, lireMois().noms.findIndex(n => n.toLowerCase() === action.nom.toLowerCase()));
-        if (!message) message = { ajouter: `Année ${action.annee} ajoutée`, reporter: 'Total reporté dans Carrière', personne: `${action.nom} fait partie du foyer` }[action.type];
+        if (!message) message = { ajouter: `Année ${action.annee} ajoutée`, reporter: 'Total reporté dans Carrière', personne: `${action.nom} fait partie du foyer`, releve: `Relevé de ${action.nom} enregistré`, ligne: 'Relevé mis à jour' }[action.type];
       }
     }
     encore = etat.file.length > 0;
@@ -372,9 +373,13 @@ const vues = {
     <p class="gris">${notes.map(h).join('<br>')}<br>Les années calculées à partir des mois se modifient dans l'onglet Revenus.</p>`;
   },
   retraite() {
-    // La retraite n'est simulée que pour les deux personnes de l'onglet « Retraite ».
-    choix.pers = Math.min(choix.pers, 1);
-    const noms = [0, 1].map(p => lireRetraite(p).nom), t = lireRetraite(choix.pers);
+    const foyer = lireMois().noms;
+    choix.pers = Math.min(choix.pers, foyer.length - 1);
+    const filtres = `<div class="filtres">${puces('pers', foyer)}</div><div class="filtres">${puces('ret', ['Simulation', 'Relevé de carrière'])}</div>`;
+    if (choix.ret) return filtres + vueReleve(foyer[choix.pers]);
+    // La simulation suit l'onglet « Retraite » du classeur, prévu pour deux personnes.
+    if (choix.pers > 1) return filtres + `<div class="carte">La simulation du classeur ne concerne que ${h(foyer[0])} et ${h(foyer[1])}.</div>`;
+    const t = lireRetraite(choix.pers);
     const l = t.lignes, simulees = l.filter(x => x.pension !== null);
     choix.depart = Math.min(choix.depart, Math.max(0, l.length - 1));
     const x = l[choix.depart];
@@ -392,7 +397,7 @@ const vues = {
       <div class="carte"><small>Années restantes (classeur)</small><strong>${h(String(x.reste).replace('.', ','))}</strong></div>
     </div>
     <div class="carte"><h2>Pension selon la date de départ</h2>${barres(l.map(y => String(y.date).slice(5, 7) + '/' + String(y.date).slice(2, 4)), [{ couleur: choix.pers ? 'var(--b)' : 'var(--a)', valeurs: l.map(y => y.pension) }], l.map(y => `${dateFr(y.date)} : ${euros(y.pension)}`))}</div>`;
-    return `<div class="filtres">${puces('pers', noms)}</div>${bloc}
+    return `${filtres}${bloc}
     <div class="carte liste">${l.map(y => `<button data-retraite="${y.r}"><span>${h(dateFr(y.date))}</span><span>${euros(y.pension)}</span><small>${h(y.trim)} trimestres</small><span><small>Modifier</small></span></button>`).join('')}</div>
     <button class="principal" data-retraite="${etat.donnees.retraite.v.length}">Ajouter une date de départ</button>
     <p class="gris">Montants tels que saisis dans le classeur : l'application ne calcule pas de pension.</p>`;
@@ -462,6 +467,12 @@ document.addEventListener('click', e => {
     if (!estFormule('annuel', r, cols[p])) ouvrir(`${noms[p]} · année ${a}`, [{ s: 'annuel', r, c: cols[p], libelle: 'Salaire net de l’année', type: 'montant' }], a);
     else { choix.vue = 'revenus'; choix.annee = a; afficher(); scrollTo(0, 0); }
   }
+  else if ('importer' in d) {
+    const refus = empechement();
+    if (refus) { message = refus; afficherEtat(); } else $('#pdf').click();
+  }
+  else if (d.periode !== undefined) saisirLigne('periodes', lireMois().noms[choix.pers], +d.periode);
+  else if (d.trimestres !== undefined) saisirLigne('annees', lireMois().noms[choix.pers], +d.trimestres, d.anReleve);
   else if (d.retraite) {
     const c = 1 + choix.pers * 5, r = +d.retraite;
     const def = [['Retraite nette par mois', 'montant'], ['Nombre de trimestres', 'nombre'], ['Décote (%), « + » pour une surcote', 'decote'], ['Âge', 'nombre'], ['Années restantes', 'nombre']];
@@ -472,6 +483,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'pdf') importer(e.target);
   if ('annee' in e.target.dataset) { choix.annee = +e.target.value; afficher(); }
   if (e.target.id === 'depart') { choix.depart = +e.target.value; afficher(); $('#depart').focus(); }
 });

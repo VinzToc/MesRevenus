@@ -1,5 +1,5 @@
 /**
- * Mes Revenus (version 3) : passerelle entre l'application et ce classeur.
+ * Mes Revenus (version 4) : passerelle entre l'application et ce classeur.
  * 1. Exécuter la fonction "installer" : elle crée les onglets « Mensuel » et « Régularisations »
  *    à partir de l'ancien tableau (conservé en archive) et affiche la clé dans le journal.
  * 2. Déployer > Gérer les déploiements > Modifier > Version : Nouvelle version.
@@ -189,7 +189,85 @@ function lireDonnees() {
     plage.getFormulas().forEach((ligne, r) => ligne.forEach((x, c) => { if (x) formules.push(r + ',' + c); }));
     d[cle] = { v: plage.getValues().map(l => l.map(normaliser)), f: formules };
   });
+  d.releve = {};
+  Object.keys(RELEVE).forEach(cle => { d.releve[cle] = lignesReleve(cle).map(l => l.map(normaliser)); });
   return d;
+}
+
+/* ---------- Relevé de carrière ---------- */
+// « texte » : colonnes gardées au format texte (dates jj/mm/aaaa, libellés).
+const RELEVE = {
+  periodes: { nom: 'Relevé périodes', titres: ['Personne', 'Employeur / activité', 'Début', 'Fin', 'Revenu', 'Monnaie', 'Régimes'], texte: [1, 2, 3, 4, 6, 7] },
+  annees: { nom: 'Relevé trimestres', titres: ['Personne', 'Année', 'Trimestres', 'Durée par régime', 'Points par régime'], texte: [1, 4, 5] },
+  synthese: { nom: 'Relevé synthèse', titres: ['Personne', 'Édité le', 'Trimestres requis', 'Trimestres enregistrés', 'Total des points'], texte: [1, 2, 5] }
+};
+
+const feuilleReleve = cle => classeur().getSheets().filter(s => s.getName() === RELEVE[cle].nom)[0];
+
+function lignesReleve(cle) {
+  const f = feuilleReleve(cle);
+  return f ? f.getDataRange().getValues().slice(1).filter(l => l[0] !== '').map(l => l.slice(0, RELEVE[cle].titres.length)) : [];
+}
+
+// Un libellé ne doit jamais être pris pour une formule.
+const propre = x => typeof x === 'number' ? x : String(x === null || x === undefined ? '' : x).replace(/^[\s=+\-@]+/, '').slice(0, 200);
+
+function ecrireReleve(cle, lignes) {
+  const def = RELEVE[cle], n = def.titres.length;
+  let f = feuilleReleve(cle);
+  if (!f) {
+    f = classeur().insertSheet(def.nom, classeur().getSheets().length);
+    f.getRange(1, 1, 1, n).setValues([def.titres]).setFontWeight('bold').setBackground('#14213d').setFontColor('#ffffff');
+    f.setFrozenRows(1);
+  }
+  if (f.getLastRow() > 1) f.getRange(2, 1, f.getLastRow() - 1, n).clearContent();
+  if (!lignes.length) return;
+  agrandir(f, lignes.length + 1);
+  def.texte.forEach(c => f.getRange(2, c, lignes.length, 1).setNumberFormat('@'));
+  f.getRange(2, 1, lignes.length, n).setValues(lignes);
+}
+
+// « 31/12/2004 » → « 20041231 », pour trier.
+const rang = x => typeof x === 'number' ? ('000' + x).slice(-4) : String(x).split('/').reverse().join('');
+function trierReleve(cle, lignes) {
+  const c = cle === 'periodes' ? 2 : 1;    // début, ou année
+  return lignes.sort((a, b) => { const x = a[0] + rang(a[c]), y = b[0] + rang(b[c]); return x < y ? -1 : x > y ? 1 : 0; });
+}
+
+function personneConnue(nom) {
+  if (personnes(onglet('mois')).indexOf(nom) < 0) throw new Error('Personne inconnue');
+}
+
+// Import : remplace tout le relevé d'une personne.
+function enregistrerReleve(nom, r) {
+  personneConnue(nom);
+  if (!r || !(r.periodes.length + r.annees.length) || r.periodes.length > 1000 || r.annees.length > 80) throw new Error('Relevé non valide');
+  const avec = l => [nom].concat(l.map(propre));
+  const nouvelles = { periodes: r.periodes.map(avec), annees: r.annees.map(avec), synthese: [avec(r.synthese)] };
+  Object.keys(RELEVE).forEach(cle => {
+    const n = RELEVE[cle].titres.length;
+    if (nouvelles[cle].some(l => l.length !== n)) throw new Error('Relevé non valide');
+  });
+  Object.keys(RELEVE).forEach(cle => ecrireReleve(cle, trierReleve(cle, lignesReleve(cle).filter(l => l[0] !== nom).concat(nouvelles[cle]))));
+}
+
+// Ajout, modification ou suppression d'une seule ligne, retrouvée par son contenu.
+function modifierLigne(cle, nom, ancienne, nouvelle) {
+  personneConnue(nom);
+  if (cle !== 'periodes' && cle !== 'annees') throw new Error('Tableau inconnu');
+  const lignes = lignesReleve(cle);
+  let i = -1;
+  if (ancienne) {
+    const cherche = [nom].concat(ancienne);
+    i = lignes.findIndex(l => l.every((x, c) => identique(normaliser(x), cherche[c])));
+    if (i < 0) throw new Error('La ligne a changé dans le classeur : synchronisez puis recommencez');
+  }
+  if (nouvelle) {
+    const ligne = [nom].concat(nouvelle.map(propre));
+    if (ligne.length !== RELEVE[cle].titres.length) throw new Error('Ligne non valide');
+    if (i < 0) lignes.push(ligne); else lignes[i] = ligne;
+  } else if (i >= 0) lignes.splice(i, 1);
+  ecrireReleve(cle, trierReleve(cle, lignes));
 }
 
 function identique(a, b) {
@@ -361,10 +439,12 @@ function doPost(e) {
       if (action.type === 'ajouter') ajouterAnnee(action.annee);
       else if (action.type === 'personne') ajouterPersonne(action.nom);
       else if (action.type === 'reporter') reporterTotal(action.annee, action.nom);
+      else if (action.type === 'releve') enregistrerReleve(action.nom, action.releve);
+      else if (action.type === 'ligne') modifierLigne(action.table, action.nom, action.ancienne, action.nouvelle);
       else throw new Error('Action inconnue');
     }
     SpreadsheetApp.flush();
-    return reponse({ ok: true, version: 3, donnees: lireDonnees(), refus: refus, fait: action ? action.type : null });
+    return reponse({ ok: true, version: 4, donnees: lireDonnees(), refus: refus, fait: action ? action.type : null });
   } catch (erreur) {
     return reponse({ ok: false, erreur: String(erreur) });
   } finally {
