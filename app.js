@@ -193,7 +193,7 @@ function modifier(champ, v) {
 }
 
 $('#formulaire').addEventListener('submit', e => {
-  if (validerReleve(e)) return;
+  if (validerReleve(e) || validerBulletins(e)) return;
   if (e.submitter?.value === 'annee') {
     const a = Number(e.target.elements.annee.value.trim());
     const refus = !Number.isInteger(a) || a < 1950 || a > 2100 ? 'Saisissez une année entre 1950 et 2100.'
@@ -339,6 +339,7 @@ const vues = {
     </div>
     <div class="carte"><h2>Net mensuel</h2>${legende([['var(--a)', String(a)], ['var(--ref)', String(a - 1)]])}${barres(MOIS.map(t => t[0]), [{ couleur: 'var(--ref)', valeurs: MOIS.map((_, i) => net(a - 1, i)) }, { couleur: 'var(--a)', valeurs: MOIS.map((_, i) => net(a, i)) }], infos)}</div>
     <div class="carte liste">${MOIS.map((t, i) => `<button data-mois="${i}"><span>${t}</span><span>${euros(net(a, i), 2)}</span><small>foyer ${euros(foyer(a, i), 2)}</small><span><small>${net(a, i) !== null && net(a - 1, i) !== null ? ecart(net(a, i) - net(a - 1, i)) + ' / ' + (a - 1) : ''}</small></span></button>`).join('')}</div>
+    <input type="file" id="bulletins" accept="application/pdf" multiple hidden><button class="principal espace" data-paie>Importer des bulletins de salaire (PDF)</button>
     ${boutonAjouter()}${boutonPersonne()}`;
   },
   impots() {
@@ -467,6 +468,7 @@ document.addEventListener('click', e => {
     if (!estFormule('annuel', r, cols[p])) ouvrir(`${noms[p]} · année ${a}`, [{ s: 'annuel', r, c: cols[p], libelle: 'Salaire net de l’année', type: 'montant' }], a);
     else { choix.vue = 'revenus'; choix.annee = a; afficher(); scrollTo(0, 0); }
   }
+  else if ('paie' in d) $('#bulletins').click();
   else if ('importer' in d) {
     const refus = empechement();
     if (refus) { message = refus; afficherEtat(); } else $('#pdf').click();
@@ -484,6 +486,9 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'pdf') importer(e.target);
+  if (e.target.id === 'bulletins') importerBulletins(e.target);
+  if (e.target.dataset.autre) autreMontant(e.target);
+  if (e.target.form?.id === 'formulaire' && document.querySelector('[data-deja]')) dejaSaisi();
   if ('annee' in e.target.dataset) { choix.annee = +e.target.value; afficher(); }
   if (e.target.id === 'depart') { choix.depart = +e.target.value; afficher(); $('#depart').focus(); }
 });

@@ -86,18 +86,20 @@ function lireAnnees(t, r) {
   });
 }
 
-async function lirePdf(fichier) {
+// Textes positionnés de chaque page d'un PDF.
+async function textesPdf(fichier) {
   const pdfjs = await import('./vendor/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.mjs';
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await fichier.arrayBuffer()), isEvalSupported: false }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const contenu = await (await doc.getPage(p)).getTextContent();
-    pages.push(contenu.items.map(i => ({ s: i.str, x: Math.round(i.transform[4]), y: Math.round(i.transform[5]) })));
+    pages.push(contenu.items.map(i => ({ s: i.str, x: Math.round(i.transform[4]), y: Math.round(i.transform[5]), w: Math.round(i.width) })));
   }
   await doc.destroy();
-  return analyserReleve(pages);
+  return pages;
 }
+const lirePdf = async fichier => analyserReleve(await textesPdf(fichier));
 
 /* ---------- Affichage ---------- */
 const anDe = d => +String(d).slice(-4);

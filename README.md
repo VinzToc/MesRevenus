@@ -26,6 +26,8 @@ Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au f
 - À la bascule, l'ancien tableau est renommé « Archive … » et n'est plus modifié.
 - La saisie ne modifie jamais une formule. Retraite propose aussi un **relevé de carrière** : import du PDF d’Info Retraite (lu sur l’appareil, avec pdf.js dans `vendor/`) ou saisie à la main, enregistré dans les onglets « Relevé … ».
 
+**Importer des bulletins** (onglet Revenus) : lecture sur l’appareil de bulletins PDF par leurs libellés, sans modèle préétabli ; les valeurs sont validées avant enregistrement, les scans ne sont pas lus.
+
 **Ajouter une année** crée les douze lignes de l'année choisie, **Ajouter une personne** une colonne par onglet concerné (cinq personnes au plus ; la simulation de retraite reste limitée aux deux premières).
 - Pour les années jusqu'à 2001, la saisie peut se faire en francs (1 € = 6,55957 F).
 
