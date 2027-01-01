@@ -29,40 +29,51 @@ const estFormule = (s, r, c) => etat.donnees[s].f.includes(r + ',' + c);
 // Google Sheets peut avoir lu « 02 Février » comme une date (2026-02-02) : le mois est alors au milieu.
 const numeroMois = x => { const d = /^\d{4}-(\d\d)-/.exec(x); return d ? +d[1] : parseInt(x, 10); };
 
-// Onglet « Mensuel » : une ligne par mois (année, mois, net A, imposable A, net B, imposable B, impôt).
+// Onglet « Mensuel » : une ligne par mois. Les colonnes sont retrouvées par leur titre
+// (« Net <prénom> » pour chaque personne, « Impôt »).
 function lireMois() {
   const g = etat.donnees.mois.v;
+  const titres = g[0].map(String);
   const rangs = {}, annees = new Set();
   g.forEach((l, r) => {
     if (r && typeof l[0] === 'number') { annees.add(l[0]); rangs[l[0] + '/' + (numeroMois(l[1]) - 1)] = r; }
   });
-  const noms = [2, 4].map(c => String(g[0][c]).replace(/^Net\s+/i, ''));
-  const cellules = (a, m) => [0, 1, 2, 3, 4].map(i => ({ s: 'mois', r: rangs[a + '/' + m], c: 2 + i }));
-  const lire = (a, m, i) => rangs[a + '/' + m] === undefined ? null : num(val('mois', rangs[a + '/' + m], 2 + i));
+  const colonnes = titres.map((t, c) => /^Net /.test(t) ? c : -1).filter(c => c >= 0);
+  const noms = colonnes.map(c => titres[c].slice(4));
+  const impotCol = titres.indexOf('Impôt');
+  const lire = (a, m, c) => rangs[a + '/' + m] === undefined || c === undefined ? null : num(val('mois', rangs[a + '/' + m], c));
+  const net = (a, m, p) => lire(a, m, colonnes[p]);
+  const impot = (a, m) => lire(a, m, impotCol);
+  const caseNet = (a, m, p) => ({ s: 'mois', r: rangs[a + '/' + m], c: colonnes[p] });
+  const caseImpot = (a, m) => ({ s: 'mois', r: rangs[a + '/' + m], c: impotCol });
   const rbt = a => {
     const r = etat.donnees.regul.v.findIndex(l => l[0] === a);
     return r < 0 ? null : { s: 'regul', r, c: 1 };
   };
-  return { annees: [...annees].sort((a, b) => a - b), noms, lire, cellules, rbt };
+  return { annees: [...annees].sort((a, b) => a - b), noms, net, impot, caseNet, caseImpot, rbt };
 }
+
+// Colonne d'une personne dans « Evolution salaires ».
+const colonneAnnuelle = nom => etat.donnees.annuel.v[0].findIndex(t => String(t).trim().toLowerCase() === nom.toLowerCase());
 
 function lireCarriere() {
   const g = etat.donnees.annuel.v, m = lireMois();
-  const noms = [nomPropre(g[0][1]), nomPropre(g[0][2])];
+  const noms = m.noms, cols = noms.map(colonneAnnuelle);
   const lignes = [], notes = [];
   g.forEach((l, r) => {
     const a = l[0];
     if (typeof a !== 'number') { if (r && String(a).trim()) notes.push(String(a)); return; }
-    const v = [0, 1].map(p => {
+    const v = cols.map((c, p) => {
+      if (c < 0) return null;
       // Une formule est recalculée depuis les mois, pour suivre les saisies hors connexion.
-      if (estFormule('annuel', r, p + 1) && m.annees.includes(a)) return somme(MOIS.map((_, i) => m.lire(a, i, p * 2)));
-      return num(val('annuel', r, p + 1));
+      if (estFormule('annuel', r, c) && m.annees.includes(a)) return somme(MOIS.map((_, i) => m.net(a, i, p)));
+      return num(val('annuel', r, c));
     });
     lignes.push({ a, r, v, total: somme(v) });
   });
   // Seules les dernières années vides sont masquées : un 0 saisi est une vraie valeur.
   while (lignes.length && lignes[lignes.length - 1].total === null) lignes.pop();
-  return { noms, lignes, notes };
+  return { noms, cols, lignes, notes };
 }
 
 function lireRetraite(p) {
@@ -107,6 +118,7 @@ function barres(etiquettes, series, infos, empile) {
   return `<svg viewBox="0 0 ${L} ${H}" role="img" aria-label="Graphique, valeurs détaillées dans la liste ci-dessous">${svg}</svg><p class="lecture" aria-live="polite">Touchez une barre pour le détail.</p>`;
 }
 const legende = l => `<div class="legende">${l.map(([c, t]) => `<span><i style="background:${c}"></i>${h(t)}</span>`).join('')}</div>`;
+const COULEURS = ['var(--a)', 'var(--b)', 'var(--c)', 'var(--d)', 'var(--e)'];
 const puces = (cle, libelles) => `<div class="puces">${libelles.map((t, i) => `<button data-choix="${cle}" data-v="${i}" aria-pressed="${choix[cle] === i}">${h(t)}</button>`).join('')}</div>`;
 
 /* ---------- Saisie ---------- */
@@ -177,7 +189,7 @@ function modifier(champ, v) {
   while (g.length <= x.r) g.push(Array(largeur).fill(''));
   g[x.r][x.c] = v;
   const deja = etat.file.find(e => e.s === x.s && ligne(e) === x.r && e.c === x.c && !e.parti);
-  if (deja) deja.v = v; else etat.file.push({ s: x.s, r: x.r, c: x.c, a: x.a, m: x.m, v, old: ancien });
+  if (deja) deja.v = v; else etat.file.push({ s: x.s, r: x.r, c: x.c, k: x.s === 'mois' ? String(etat.donnees.mois.v[0][x.c]) : undefined, a: x.a, m: x.m, v, old: ancien });
 }
 
 $('#formulaire').addEventListener('submit', e => {
@@ -189,6 +201,17 @@ $('#formulaire').addEventListener('submit', e => {
       : enCours ? 'Synchronisation en cours, réessayez dans un instant.' : '';
     if (refus) { e.preventDefault(); $('#erreur').textContent = refus; }
     else synchroniser({ type: 'ajouter', annee: a });
+    return;
+  }
+  if (e.submitter?.value === 'personne') {
+    const nom = e.target.elements.nom.value.trim(), noms = lireMois().noms;
+    const refus = !/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{0,19}$/.test(nom) || nom.toLowerCase() === 'total' ? 'Saisissez un prénom (lettres, 20 au maximum).'
+      : noms.some(n => n.toLowerCase() === nom.toLowerCase()) ? `${nom} fait déjà partie du foyer.`
+      : noms.length >= 5 ? 'Cinq personnes au maximum.'
+      : !navigator.onLine ? 'Connexion nécessaire pour ajouter une personne.'
+      : enCours ? 'Synchronisation en cours, réessayez dans un instant.' : '';
+    if (refus) { e.preventDefault(); $('#erreur').textContent = refus; }
+    else synchroniser({ type: 'personne', nom });
     return;
   }
   if (e.submitter?.value !== 'ok') return;
@@ -226,16 +249,18 @@ async function synchroniser(action) {
     if (!j.ok) throw new Error(j.erreur === 'cle' ? 'Clé refusée' : j.erreur);
     etat.file = etat.file.filter(e => !envoi.includes(e));
     etat.donnees = j.donnees;
+    etat.version = j.version || 2;
     alleger();
     // Saisies faites pendant l'envoi : réaffichées, envoyées juste après.
-    etat.file.forEach(e => { if (!etat.donnees[e.s]) return; const r = ligne(e); if (r < 0) return; e.r = r; const g = etat.donnees[e.s].v; while (g.length <= e.r) g.push(Array(g[0].length).fill('')); g[e.r][e.c] = e.v; });
+    etat.file.forEach(e => { if (!etat.donnees[e.s]) return; const r = ligne(e); if (r < 0) return; e.r = r; if (e.k) { const c = etat.donnees.mois.v[0].indexOf(e.k); if (c < 0) return; e.c = c; } const g = etat.donnees[e.s].v; while (g.length <= e.r) g.push(Array(g[0].length).fill('')); g[e.r][e.c] = e.v; });
     etat.maj = new Date().toISOString();
     message = j.refus.length ? `${j.refus.length} saisie(s) non enregistrée(s) : la cellule avait changé dans le classeur` : '';
     if (action) {
       if (j.fait !== action.type) message = 'Script à mettre à jour dans le classeur (voir ⚙)';
       else {
-        choix.annee = action.annee;
-        if (!message) message = action.type === 'ajouter' ? `Année ${action.annee} ajoutée` : 'Total reporté dans Carrière';
+        if (action.annee) choix.annee = action.annee;
+        if (action.type === 'personne') choix.pers = Math.max(0, lireMois().noms.findIndex(n => n.toLowerCase() === action.nom.toLowerCase()));
+        if (!message) message = { ajouter: `Année ${action.annee} ajoutée`, reporter: 'Total reporté dans Carrière', personne: `${action.nom} fait partie du foyer` }[action.type];
       }
     }
     encore = etat.file.length > 0;
@@ -256,15 +281,23 @@ function afficherEtat() {
 // Année affichée : celle en cours si elle a des saisies, sinon la dernière saisie.
 function anneeChoisie(m) {
   const an = new Date().getFullYear();
-  const remplies = m.annees.filter(y => MOIS.some((_, i) => m.lire(y, i, 0) !== null || m.lire(y, i, 2) !== null));
+  const remplies = m.annees.filter(y => MOIS.some((_, i) => m.noms.some((_, p) => m.net(y, i, p) !== null)));
   if (!m.annees.includes(choix.annee)) choix.annee = remplies.includes(an) ? an : remplies[remplies.length - 1] ?? m.annees[0];
   return choix.annee;
 }
 // Comparaison à périmètre égal : seulement les mois saisis les deux années.
-function ecartAnnuel(m, a, k) {
-  const communs = MOIS.map((_, i) => i).filter(i => m.lire(a, i, k) !== null && m.lire(a - 1, i, k) !== null);
-  return communs.length ? somme(communs.map(i => m.lire(a, i, k) - m.lire(a - 1, i, k))) : null;
+function ecartAnnuel(a, lire) {
+  const communs = MOIS.map((_, i) => i).filter(i => lire(a, i) !== null && lire(a - 1, i) !== null);
+  return communs.length ? somme(communs.map(i => lire(a, i) - lire(a - 1, i))) : null;
 }
+// Moyenne des valeurs saisies : un 0 compte, une case vide non.
+const moyenne = l => { const v = l.filter(x => x !== null); return v.length ? somme(v) / v.length : null; };
+function demanderPersonne() {
+  champs = [];
+  $('#formulaire').innerHTML = `<h2>Ajouter une personne au foyer</h2><label>Prénom<input name="nom" type="text" maxlength="20" autocomplete="off"></label><p class="moins" id="erreur"></p><div class="boutons"><button type="button" data-fermer>Annuler</button><button class="principal" value="personne">Ajouter</button></div>`;
+  $('#fiche').showModal();
+}
+const boutonPersonne = () => `<button class="espace large" data-personne>＋ Ajouter une personne</button>`;
 const selectAnnee = (m, a) => `<select data-annee aria-label="Année">${m.annees.map(y => `<option ${y === a ? 'selected' : ''}>${y}</option>`).join('')}</select>`;
 
 const boutonAjouter = () => `<button class="espace large" data-nouvelle>＋ Ajouter une année</button>`;
@@ -275,37 +308,45 @@ function demanderAnnee() {
 }
 // Proposé quand les douze mois d'une personne sont saisis et que Carrière garde encore un total manuel.
 function boutonReporter(m, a, p) {
-  const nets = MOIS.map((_, i) => m.lire(a, i, p * 2));
-  if (nets.some(v => v === null)) return '';
-  const r = etat.donnees.annuel.v.findIndex(l => l[0] === a);
-  if (r >= 0 && estFormule('annuel', r, p + 1)) return '';
-  const manuel = r >= 0 ? num(val('annuel', r, p + 1)) : null;
+  const nets = MOIS.map((_, i) => m.net(a, i, p));
+  const r = etat.donnees.annuel.v.findIndex(l => l[0] === a), c = colonneAnnuelle(m.noms[p]);
+  if (nets.some(v => v === null) || c < 0 || (r >= 0 && estFormule('annuel', r, c))) return '';
+  const manuel = r >= 0 ? num(val('annuel', r, c)) : null;
   return `<button class="principal espace" data-reporter="${a}">Reporter ${euros(somme(nets))} dans Carrière${manuel === null ? '' : ` (remplace ${euros(manuel)})`}</button>`;
 }
 
 const vues = {
   revenus() {
-    const m = lireMois(), a = anneeChoisie(m), p = choix.pers;
-    const net = (y, i) => m.lire(y, i, p * 2), imposable = (y, i) => m.lire(y, i, p * 2 + 1);
-    const total = k => somme(MOIS.map((_, i) => m.lire(a, i, k)));
-    const diff = ecartAnnuel(m, a, p * 2);
+    const m = lireMois(), a = anneeChoisie(m), p = choix.pers = Math.min(choix.pers, m.noms.length - 1);
+    const net = (y, i) => m.net(y, i, p);
+    const foyer = (y, i) => somme(m.noms.map((_, q) => m.net(y, i, q)));
+    const total = lire => somme(MOIS.map((_, i) => lire(a, i)));
+    const mensuel = lire => moyenne(MOIS.map((_, i) => lire(a, i)));
+    const diff = ecartAnnuel(a, net);
+    // Moyenne sur la carrière : années terminées seulement.
+    const an = new Date().getFullYear();
+    const annuels = lireCarriere().lignes.filter(l => l.a < an).map(l => l.v[p]);
+    const saisies = annuels.filter(v => v !== null).length;
     const infos = MOIS.map((t, i) => `${t} : ${euros(net(a, i), 2)} en ${a}, ${euros(net(a - 1, i), 2)} en ${a - 1}`);
     return `<div class="filtres">${selectAnnee(m, a)}${puces('pers', m.noms)}</div>
-    ${boutonAjouter()}${boutonReporter(m, a, p)}
+    ${boutonReporter(m, a, p)}
     <div class="tuiles">
-      <div class="carte"><small>Net perçu en ${a}</small><strong>${euros(total(p * 2))}</strong><br>${ecart(diff)} <span class="gris">${diff === null ? '' : 'à mois égaux'}</span></div>
-      <div class="carte"><small>Net imposable</small><strong>${euros(total(p * 2 + 1))}</strong></div>
+      <div class="carte"><small>Net perçu en ${a}</small><strong>${euros(total(net))}</strong><br>${ecart(diff)} <span class="gris">${diff === null ? '' : 'à mois égaux'}</span></div>
+      <div class="carte"><small>Salaire mensuel moyen ${a}</small><strong>${euros(mensuel(net))}</strong></div>
+      <div class="carte"><small>Salaire annuel moyen</small><strong>${euros(moyenne(annuels))}</strong><br><span class="gris">${saisies ? `sur ${saisies} année${saisies > 1 ? 's' : ''} avant ${an}` : ''}</span></div>
+      <div class="carte"><small>Foyer en ${a}</small><strong>${euros(total(foyer))}</strong><br><span class="gris">${mensuel(foyer) === null ? '' : euros(mensuel(foyer)) + ' par mois en moyenne'}</span></div>
     </div>
     <div class="carte"><h2>Net mensuel</h2>${legende([['var(--a)', String(a)], ['var(--ref)', String(a - 1)]])}${barres(MOIS.map(t => t[0]), [{ couleur: 'var(--ref)', valeurs: MOIS.map((_, i) => net(a - 1, i)) }, { couleur: 'var(--a)', valeurs: MOIS.map((_, i) => net(a, i)) }], infos)}</div>
-    <div class="carte liste">${MOIS.map((t, i) => `<button data-mois="${i}"><span>${t}</span><span>${euros(net(a, i), 2)}</span><small>imposable ${euros(imposable(a, i), 2)}</small><span><small>${net(a, i) !== null && net(a - 1, i) !== null ? ecart(net(a, i) - net(a - 1, i)) + ' / ' + (a - 1) : ''}</small></span></button>`).join('')}</div>`;
+    <div class="carte liste">${MOIS.map((t, i) => `<button data-mois="${i}"><span>${t}</span><span>${euros(net(a, i), 2)}</span><small>foyer ${euros(foyer(a, i), 2)}</small><span><small>${net(a, i) !== null && net(a - 1, i) !== null ? ecart(net(a, i) - net(a - 1, i)) + ' / ' + (a - 1) : ''}</small></span></button>`).join('')}</div>
+    ${boutonAjouter()}${boutonPersonne()}`;
   },
   impots() {
     const m = lireMois(), a = anneeChoisie(m);
-    const preleve = y => somme(MOIS.map((_, i) => m.lire(y, i, 4)));
+    const preleve = y => somme(MOIS.map((_, i) => m.impot(y, i)));
     const regul = y => { const c = m.rbt(y); return c ? num(val(c.s, c.r, c.c)) : null; };
     const reel = y => preleve(y) === null || regul(y) === null ? null : preleve(y) - regul(y);
     const libelle = v => v === null ? 'non saisie' : (v < 0 ? 'reversé ' : 'remboursé ') + euros(Math.abs(v));
-    const diff = ecartAnnuel(m, a, 4);
+    const diff = ecartAnnuel(a, m.impot);
     const annees = m.annees.filter(y => preleve(y) !== null);
     return `<div class="filtres">${selectAnnee(m, a)}</div>
     ${boutonAjouter()}
@@ -314,26 +355,31 @@ const vues = {
       <div class="carte"><small>Impôt réel après régularisation</small><strong>${euros(reel(a))}</strong><br><span class="gris">Régularisation ${libelle(regul(a))}</span></div>
     </div>
     <button class="principal espace" data-rbt>Saisir la régularisation ${a}</button>
-    <div class="carte"><h2>Prélèvement mensuel</h2>${legende([['var(--a)', String(a)], ['var(--ref)', String(a - 1)]])}${barres(MOIS.map(t => t[0]), [{ couleur: 'var(--ref)', valeurs: MOIS.map((_, i) => m.lire(a - 1, i, 4)) }, { couleur: 'var(--a)', valeurs: MOIS.map((_, i) => m.lire(a, i, 4)) }], MOIS.map((t, i) => `${t} : ${euros(m.lire(a, i, 4), 2)} en ${a}, ${euros(m.lire(a - 1, i, 4), 2)} en ${a - 1}`))}</div>
-    <div class="carte liste">${MOIS.map((t, i) => `<button data-impot="${i}"><span>${t}</span><span>${euros(m.lire(a, i, 4), 2)}</span></button>`).join('')}</div>
+    <div class="carte"><h2>Prélèvement mensuel</h2>${legende([['var(--a)', String(a)], ['var(--ref)', String(a - 1)]])}${barres(MOIS.map(t => t[0]), [{ couleur: 'var(--ref)', valeurs: MOIS.map((_, i) => m.impot(a - 1, i)) }, { couleur: 'var(--a)', valeurs: MOIS.map((_, i) => m.impot(a, i)) }], MOIS.map((t, i) => `${t} : ${euros(m.impot(a, i), 2)} en ${a}, ${euros(m.impot(a - 1, i), 2)} en ${a - 1}`))}</div>
+    <div class="carte liste">${MOIS.map((t, i) => `<button data-impot="${i}"><span>${t}</span><span>${euros(m.impot(a, i), 2)}</span></button>`).join('')}</div>
     <div class="carte"><h2>Impôt prélevé par année</h2>${barres(annees.map(y => '’' + String(y).slice(2)), [{ couleur: 'var(--a)', valeurs: annees.map(preleve) }], annees.map(y => `${y} : ${euros(preleve(y))} prélevés, impôt réel ${euros(reel(y))}`))}</div>
     <div class="carte liste">${annees.slice().reverse().map(y => `<button data-voir="${y}"><span>${y}</span><span>${euros(preleve(y))}</span><small>Régularisation ${libelle(regul(y))}</small><span><small>${reel(y) === null ? '' : 'réel ' + euros(reel(y))}</small></span></button>`).join('')}</div>`;
   },
   carriere() {
     const { noms, lignes, notes } = lireCarriere();
+    const p = choix.pers = Math.min(choix.pers, noms.length - 1);
     const total = somme(lignes.map(l => l.total));
-    return `<div class="tuiles">${[0, 1].map(p => `<div class="carte"><small>Cumul ${h(noms[p])}</small><strong>${euros(somme(lignes.map(l => l.v[p])))}</strong></div>`).join('')}</div>
-    <div class="carte"><h2>Revenus annuels · ${euros(total)} au total</h2>${legende([['var(--a)', noms[0]], ['var(--b)', noms[1]]])}${barres(lignes.map(l => '’' + String(l.a).slice(2)), [0, 1].map(p => ({ couleur: p ? 'var(--b)' : 'var(--a)', valeurs: lignes.map(l => l.v[p]) })), lignes.map(l => `${l.a} : ${noms[0]} ${euros(l.v[0])}, ${noms[1]} ${euros(l.v[1])}`), true)}</div>
-    <div class="carte liste">${lignes.slice().reverse().map(l => `<button data-an="${l.r}"><span>${l.a}</span><span>${euros(l.total)}</span><small>${h(noms[0])} ${euros(l.v[0])}</small><span><small>${h(noms[1])} ${euros(l.v[1])}</small></span></button>`).join('')}</div>
+    const detail = l => noms.map((n, q) => `${n} ${euros(l.v[q])}`).join(' · ');
+    return `<div class="tuiles">${noms.map((n, q) => `<div class="carte"><small>Cumul ${h(n)}</small><strong>${euros(somme(lignes.map(l => l.v[q])))}</strong></div>`).join('')}</div>
+    <div class="carte"><h2>Revenus annuels · ${euros(total)} au total</h2>${legende(noms.map((n, q) => [COULEURS[q], n]))}${barres(lignes.map(l => '’' + String(l.a).slice(2)), noms.map((_, q) => ({ couleur: COULEURS[q], valeurs: lignes.map(l => l.v[q]) })), lignes.map(l => `${l.a} : ${detail(l)}`), true)}</div>
+    <p class="gris">Saisie d'une année pour :</p><div class="filtres">${puces('pers', noms)}</div>
+    <div class="carte liste">${lignes.slice().reverse().map(l => `<button data-an="${l.r}"><span>${l.a}</span><span>${euros(l.total)}</span><small>${h(detail(l))}</small></button>`).join('')}</div>
     <p class="gris">${notes.map(h).join('<br>')}<br>Les années calculées à partir des mois se modifient dans l'onglet Revenus.</p>`;
   },
   retraite() {
+    // La retraite n'est simulée que pour les deux personnes de l'onglet « Retraite ».
+    choix.pers = Math.min(choix.pers, 1);
     const noms = [0, 1].map(p => lireRetraite(p).nom), t = lireRetraite(choix.pers);
     const l = t.lignes, simulees = l.filter(x => x.pension !== null);
     choix.depart = Math.min(choix.depart, Math.max(0, l.length - 1));
     const x = l[choix.depart];
     const m = lireMois();
-    const nets = m.annees.flatMap(y => MOIS.map((t, i) => ({ v: m.lire(y, i, choix.pers * 2), quand: `${t.toLowerCase()} ${y}` }))).filter(y => y.v !== null);
+    const nets = m.annees.flatMap(y => MOIS.map((t, i) => ({ v: m.net(y, i, choix.pers), quand: `${t.toLowerCase()} ${y}` }))).filter(y => y.v !== null);
     const dernier = nets[nets.length - 1];
     const bloc = !simulees.length || !x ? `<div class="carte">Aucune simulation saisie pour ${h(t.nom)}. Touchez une date ci-dessous pour en ajouter une.</div>` :
     `<div class="carte"><label for="depart">Date de départ : <b>${h(dateFr(x.date))}</b></label>
@@ -390,7 +436,7 @@ document.addEventListener('click', e => {
   else if ('nouvelle' in d) demanderAnnee();
   else if ('resync' in d) { message = ''; synchroniser(); }
   else if (d.reporter) {
-    const action = { type: 'reporter', annee: +d.reporter, p: choix.pers };
+    const action = { type: 'reporter', annee: +d.reporter, nom: lireMois().noms[choix.pers], p: choix.pers };
     if (!navigator.onLine) { message = 'Connexion nécessaire pour modifier le classeur'; afficherEtat(); }
     else if (enCours) { message = 'Synchronisation en cours, réessayez dans un instant'; afficherEtat(); }
     else if (confirm(`Remplacer le total ${d.reporter} de ${lireMois().noms[choix.pers]} dans « Evolution salaires » par la somme des douze mois ?`)) synchroniser(action);
@@ -398,19 +444,23 @@ document.addEventListener('click', e => {
   else if (d.choix) { choix[d.choix] = +d.v; afficher(); }
   else if ('fermer' in d) $('#fiche').close();
   else if ('notes' in d) notes(CHANGES);
-  else if (d.mois !== undefined) {
-    const m = lireMois(), a = choix.annee;
-    const lib = [`Net ${m.noms[0]}`, `Imposable ${m.noms[0]}`, `Net ${m.noms[1]}`, `Imposable ${m.noms[1]}`];
-    ouvrir(`Revenus · ${MOIS[d.mois]} ${a}`, m.cellules(a, +d.mois).slice(0, 4).map((c, i) => ({ ...c, libelle: lib[i], type: 'montant' })), a);
+  else if ('personne' in d) {
+    if ((etat.version || 2) < 3) { message = 'Mettez d’abord à jour le script du classeur (voir ⚙)'; afficherEtat(); }
+    else demanderPersonne();
   }
-  else if (d.impot !== undefined) ouvrir(`Impôt · ${MOIS[d.impot]} ${choix.annee}`, [{ ...lireMois().cellules(choix.annee, +d.impot)[4], libelle: 'Impôt prélevé', type: 'montant' }], choix.annee);
+  else if (d.mois !== undefined) {
+    // Seule la personne sélectionnée est saisie.
+    const m = lireMois(), a = choix.annee, p = choix.pers;
+    ouvrir(`${m.noms[p]} · ${MOIS[d.mois]} ${a}`, [{ ...m.caseNet(a, +d.mois, p), libelle: 'Salaire net', type: 'montant' }], a);
+  }
+  else if (d.impot !== undefined) ouvrir(`Impôt · ${MOIS[d.impot]} ${choix.annee}`, [{ ...lireMois().caseImpot(choix.annee, +d.impot), libelle: 'Impôt prélevé', type: 'montant' }], choix.annee);
   else if (d.voir) { choix.annee = +d.voir; afficher(); scrollTo(0, 0); }
   else if ('rbt' in d && lireMois().rbt(choix.annee)) ouvrir(`Régularisation d'impôt ${choix.annee}`, [{ ...lireMois().rbt(choix.annee), libelle: 'Montant', type: 'remboursement' }], choix.annee);
   else if (d.an) {
-    const { noms } = lireCarriere(), r = +d.an;
-    const liste = [0, 1].map(p => ({ s: 'annuel', r, c: p + 1, libelle: noms[p], type: 'montant' })).filter(x => !estFormule(x.s, x.r, x.c));
-    if (liste.length) ouvrir(`Année ${val('annuel', r, 0)}`, liste, val('annuel', r, 0));
-    else { choix.vue = 'revenus'; choix.annee = val('annuel', r, 0); afficher(); scrollTo(0, 0); }
+    const { noms, cols } = lireCarriere(), r = +d.an, p = choix.pers, a = val('annuel', r, 0);
+    if (cols[p] < 0) return;
+    if (!estFormule('annuel', r, cols[p])) ouvrir(`${noms[p]} · année ${a}`, [{ s: 'annuel', r, c: cols[p], libelle: 'Salaire net de l’année', type: 'montant' }], a);
+    else { choix.vue = 'revenus'; choix.annee = a; afficher(); scrollTo(0, 0); }
   }
   else if (d.retraite) {
     const c = 1 + choix.pers * 5, r = +d.retraite;

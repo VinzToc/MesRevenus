@@ -20,11 +20,11 @@ Ne publiez ni la clé ni l'adresse : ensemble, elles permettent de lire et de mo
 Si le classeur est au format Excel (.xlsx) sur Drive, l'enregistrer d'abord au format Google Sheets.
 
 ## Organisation du classeur
-- **Mensuel** : une ligne par mois (année, mois, net et imposable de chacun, impôt).
+- **Mensuel** : une ligne par mois (année, mois, « Net <prénom> » par personne, impôt).
 - **Régularisations** : une ligne par année.
 - **Evolution salaires** et **Retraite** : inchangés. Les totaux calculés viennent de « Mensuel » ; un total saisi à la main reste jusqu'à **Reporter**.
 - À la bascule, l'ancien tableau est renommé « Archive … » et n'est plus modifié.
-- La saisie ne modifie jamais une formule. **Ajouter une année** crée les douze lignes de l'année choisie.
+- La saisie ne modifie jamais une formule. **Ajouter une année** crée les douze lignes de l'année choisie, **Ajouter une personne** une colonne par onglet concerné (cinq personnes au plus ; la simulation de retraite reste limitée aux deux premières).
 - Pour les années jusqu'à 2001, la saisie peut se faire en francs (1 € = 6,55957 F).
 
 Après une modification du script : le recoller, puis **Déployer > Gérer les déploiements > Modifier > Nouvelle version** (l'adresse et la clé ne changent pas).

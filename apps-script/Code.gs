@@ -1,5 +1,5 @@
 /**
- * Mes Revenus (version 2) : passerelle entre l'application et ce classeur.
+ * Mes Revenus (version 3) : passerelle entre l'application et ce classeur.
  * 1. Exécuter la fonction "installer" : elle crée les onglets « Mensuel » et « Régularisations »
  *    à partir de l'ancien tableau (conservé en archive) et affiche la clé dans le journal.
  * 2. Déployer > Gérer les déploiements > Modifier > Version : Nouvelle version.
@@ -7,8 +7,9 @@
  *    exécuter en tant que Moi, accès Tout le monde.)
  * La clé reste dans les propriétés du script : ne pas l'écrire dans ce fichier.
  *
- * La saisie ne modifie jamais une formule. Les formules ne changent que pour la bascule
- * initiale, « Ajouter une année » et « Reporter le total ».
+ * La saisie ne modifie jamais une formule. La structure ne change que pour la bascule
+ * initiale, la suppression des colonnes « Imposable », « Ajouter une année », « Ajouter une
+ * personne » et « Reporter le total ».
  */
 const ONGLETS = {
   mois: /^mensuel$/i,
@@ -58,7 +59,25 @@ function reparerMois() {
 
 /* ---------- Bascule depuis l'ancien tableau (une seule fois) ---------- */
 function preparer() {
-  if (chercher(ONGLETS.mois) && chercher(ONGLETS.regul)) return reparerMois();
+  if (chercher(ONGLETS.mois) && chercher(ONGLETS.regul)) reparerMois();
+  else basculer();
+  supprimerImposable();
+}
+
+// Titres de « Mensuel » : les colonnes sont retrouvées par leur nom, pas par leur position.
+function titres(m) {
+  return m.getRange(1, 1, 1, m.getLastColumn()).getValues()[0].map(String);
+}
+const personnes = m => titres(m).filter(t => /^Net /.test(t)).map(t => t.slice(4));
+
+// Le revenu imposable n'est plus suivi. Sheets ajuste les formules des autres onglets.
+function supprimerImposable() {
+  const m = chercher(ONGLETS.mois);
+  const t = titres(m);
+  for (let c = t.length - 1; c >= 0; c--) if (/^Imposable /.test(t[c])) m.deleteColumn(c + 1);
+}
+
+function basculer() {
   const ancien = classeur().getSheets()
     .filter(s => /salaires.*imp/i.test(s.getName()) && !/^archive/i.test(s.getName()))[0];
   if (!ancien) throw new Error('Ancien onglet « Salaires & impôts » introuvable');
@@ -125,20 +144,28 @@ function preparer() {
   annuel.forEach((l, r) => {
     if (typeof l[0] !== 'number' || !blocs.some(b => b.annee === l[0])) return;
     [0, 1].forEach(p => {
-      if ((liens[r][1 + p] || '').indexOf(ancien.getName()) >= 0) a.getRange(r + 1, 2 + p).setFormula(totalAnnuel(l[0], p));
+      if ((liens[r][1 + p] || '').indexOf(ancien.getName()) >= 0) a.getRange(r + 1, 2 + p).setFormula(totalAnnuel(l[0], noms[p]));
     });
   });
   ancien.setName('Archive ' + ancien.getName());
 }
 
 // Formules sans virgule ni point-virgule : valables quel que soit le réglage régional.
-function totalAnnuel(annee, p) {
-  const colonne = p ? 'E' : 'C';
+function totalAnnuel(annee, nom) {
+  const m = chercher(ONGLETS.mois);
+  const colonne = lettre(titres(m).indexOf('Net ' + nom) + 1);
   return '=SUMPRODUCT((Mensuel!$A$2:$A=' + annee + ')*Mensuel!$' + colonne + '$2:$' + colonne + ')';
 }
 
+function lettre(n) {
+  let s = '';
+  for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+  return s;
+}
+
 function formulesRegul(g, ligne) {
-  g.getRange(ligne, 3).setFormula('=SUMPRODUCT((Mensuel!$A$2:$A=A' + ligne + ')*Mensuel!$G$2:$G)');
+  const impot = lettre(titres(chercher(ONGLETS.mois)).indexOf('Impôt') + 1);
+  g.getRange(ligne, 3).setFormula('=SUMPRODUCT((Mensuel!$A$2:$A=A' + ligne + ')*Mensuel!$' + impot + '$2:$' + impot + ')');
   g.getRange(ligne, 4).setFormula('=C' + ligne + '-B' + ligne);
 }
 
@@ -185,14 +212,18 @@ function appliquer(saisies) {
     if (!ONGLETS[s.s] || !(s.c >= 0 && s.c < 50)) return refus.push(s);
     const f = onglet(s.s);
     let ligne = s.r + 1;
+    let colonne = s.c + 1;
     // Mois et régularisations sont retrouvés par l'année (et le mois), même après un tri.
     if (s.s === 'mois' || s.s === 'regul') {
-      const i = f.getDataRange().getValues().findIndex(l => l[0] === s.a && (s.s === 'regul' || numeroMois(l[1]) === s.m));
-      const autorise = s.s === 'regul' ? s.c === 1 : s.c >= 2 && s.c <= 6;
-      if (i < 1 || !autorise) return refus.push(s);
+      const v = f.getDataRange().getValues();
+      const i = v.findIndex(l => l[0] === s.a && (s.s === 'regul' || numeroMois(l[1]) === s.m));
+      // Mois : la colonne est désignée par son titre (« Net … » ou « Impôt »).
+      if (s.s === 'mois') colonne = /^(Net .+|Impôt)$/.test(s.k) ? v[0].indexOf(s.k) + 1 : 0;
+      else colonne = s.c === 1 ? 2 : 0;
+      if (i < 1 || !colonne) return refus.push(s);
       ligne = i + 1;
     } else if (!(s.r >= 0 && s.r < 1000)) return refus.push(s);
-    const cellule = f.getRange(ligne, s.c + 1);
+    const cellule = f.getRange(ligne, colonne);
     const actuelle = normaliser(cellule.getValue());
     if (identique(actuelle, s.v)) return;                      // déjà enregistrée
     if (cellule.getFormula() || !identique(actuelle, s.old)) return refus.push(s);
@@ -218,20 +249,41 @@ function ligneAnnuelle(a, annee) {
     n = derniere + 1;
   }
   a.getRange(n, 1).setValue(annee);
-  a.getRange(n, 4).setFormula('=SUM(B' + n + ':C' + n + ')');
+  formuleTotal(a, n);
   return n;
+}
+
+// Colonne d'une personne dans « Evolution salaires » (0 si absente).
+function colonneAnnuelle(a, nom) {
+  return a.getRange(1, 1, 1, a.getLastColumn()).getValues()[0]
+    .map(t => String(t).trim().toLowerCase()).indexOf(nom.toLowerCase()) + 1;
+}
+
+// La colonne TOTAL additionne toutes les colonnes des personnes.
+function formuleTotal(a, ligne) {
+  const total = colonneAnnuelle(a, 'total');
+  a.getRange(ligne, total).setFormula('=SUM(B' + ligne + ':' + lettre(total - 1) + ligne + ')');
+}
+
+// Relie au « Mensuel » les cellules vides d'une année : un total saisi à la main est conservé.
+function relier(a, ligne, annee, nom) {
+  const colonne = colonneAnnuelle(a, nom);
+  if (!colonne) return;
+  const cellule = a.getRange(ligne, colonne);
+  if (!cellule.getFormula() && cellule.getValue() === '') cellule.setFormula(totalAnnuel(annee, nom));
 }
 
 function ajouterAnnee(annee) {
   if (!(annee >= 1950 && annee <= 2100 && annee % 1 === 0)) throw new Error('Année non valide');
   const m = onglet('mois');
   if (m.getDataRange().getValues().some(l => l[0] === annee)) return;      // déjà là
+  const t = titres(m);
   const debut = m.getLastRow() + 1;
   agrandir(m, debut + 11);
   m.getRange(debut, 2, 12, 1).setNumberFormat('@');
-  m.getRange(debut, 1, 12, 7).setValues(MOIS.map(nom => [annee, nom, '', '', '', '', '']));
-  m.getRange(debut, 3, 12, 5).setNumberFormat('#,##0.00 €');
-  m.getRange(2, 1, m.getLastRow() - 1, 7).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
+  m.getRange(debut, 1, 12, t.length).setValues(MOIS.map(nom => t.map((x, c) => c === 0 ? annee : c === 1 ? nom : '')));
+  m.getRange(debut, 3, 12, t.length - 2).setNumberFormat('#,##0.00 €');
+  m.getRange(2, 1, m.getLastRow() - 1, t.length).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
 
   const g = onglet('regul');
   if (!g.getDataRange().getValues().some(l => l[0] === annee)) {
@@ -243,22 +295,51 @@ function ajouterAnnee(annee) {
     formulesRegul(g, n);
   }
 
-  // Un total déjà saisi à la main est conservé.
   const a = onglet('annuel');
   const ligne = ligneAnnuelle(a, annee);
-  [0, 1].forEach(p => {
-    const cellule = a.getRange(ligne, 2 + p);
-    if (!cellule.getFormula() && cellule.getValue() === '') cellule.setFormula(totalAnnuel(annee, p));
+  formuleTotal(a, ligne);
+  personnes(m).forEach(nom => relier(a, ligne, annee, nom));
+}
+
+// Nouvelle personne : une colonne « Net … » dans « Mensuel » et une colonne dans « Evolution salaires ».
+function ajouterPersonne(saisi) {
+  const nom = String(saisi || '').trim();
+  if (!/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{0,19}$/.test(nom) || nom.toLowerCase() === 'total') throw new Error('Prénom non valide');
+  const m = onglet('mois');
+  const liste = personnes(m);
+  if (liste.some(x => x.toLowerCase() === nom.toLowerCase())) return;       // déjà là
+  if (liste.length >= 5) throw new Error('Cinq personnes au maximum');
+  const colonne = m.getLastColumn() + 1;
+  if (colonne > m.getMaxColumns()) m.insertColumnsAfter(m.getMaxColumns(), 1);
+  m.getRange(1, colonne).setValue('Net ' + nom).setFontWeight('bold').setBackground('#14213d').setFontColor('#ffffff');
+  m.getRange(2, colonne, m.getMaxRows() - 1, 1).setNumberFormat('#,##0.00 €');
+
+  const a = onglet('annuel');
+  const total = colonneAnnuelle(a, 'total');
+  if (!total) throw new Error('Colonne TOTAL introuvable dans « Evolution salaires »');
+  if (!colonneAnnuelle(a, nom)) {
+    a.insertColumnBefore(total);
+    a.getRange(1, total).setValue(nom.toUpperCase());
+  }
+  const annees = m.getDataRange().getValues().map(l => l[0]);
+  a.getDataRange().getValues().forEach((l, i) => {
+    if (typeof l[0] !== 'number') return;
+    formuleTotal(a, i + 1);
+    if (annees.indexOf(l[0]) >= 0) relier(a, i + 1, l[0], nom);
   });
 }
 
 // Remplace le total annuel d'une personne par la somme de ses douze mois.
-function reporterTotal(annee, p) {
-  if (p !== 0 && p !== 1) throw new Error('Personne inconnue');
-  const mois = onglet('mois').getDataRange().getValues().filter(l => l[0] === annee);
-  if (mois.length !== 12 || mois.some(l => l[2 + p * 2] === '')) throw new Error('Les douze mois ne sont pas tous saisis');
+function reporterTotal(annee, nom) {
+  const v = onglet('mois').getDataRange().getValues();
+  const c = v[0].indexOf('Net ' + nom);
+  if (c < 0) throw new Error('Personne inconnue');
+  const mois = v.filter(l => l[0] === annee);
+  if (mois.length !== 12 || mois.some(l => l[c] === '')) throw new Error('Les douze mois ne sont pas tous saisis');
   const a = onglet('annuel');
-  a.getRange(ligneAnnuelle(a, annee), 2 + p).setFormula(totalAnnuel(annee, p));
+  const colonne = colonneAnnuelle(a, nom);
+  if (!colonne) throw new Error('Colonne absente de « Evolution salaires »');
+  a.getRange(ligneAnnuelle(a, annee), colonne).setFormula(totalAnnuel(annee, nom));
 }
 
 function doPost(e) {
@@ -278,11 +359,12 @@ function doPost(e) {
     if (action) {
       SpreadsheetApp.flush();
       if (action.type === 'ajouter') ajouterAnnee(action.annee);
-      else if (action.type === 'reporter') reporterTotal(action.annee, action.p);
+      else if (action.type === 'personne') ajouterPersonne(action.nom);
+      else if (action.type === 'reporter') reporterTotal(action.annee, action.nom);
       else throw new Error('Action inconnue');
     }
     SpreadsheetApp.flush();
-    return reponse({ ok: true, donnees: lireDonnees(), refus: refus, fait: action ? action.type : null });
+    return reponse({ ok: true, version: 3, donnees: lireDonnees(), refus: refus, fait: action ? action.type : null });
   } catch (erreur) {
     return reponse({ ok: false, erreur: String(erreur) });
   } finally {
